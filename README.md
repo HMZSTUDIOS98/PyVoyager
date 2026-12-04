@@ -1,73 +1,89 @@
 # PyVoyager
 
-PyVoyager is a modular PyQt6 browser. The current application entry point is
-`pyvoyager/__main__.py`; the older single-file `PyVoyager.py` is kept at the
-project root for reference.
+PyVoyager is a Windows desktop web browser built with Python, PyQt6, and Qt WebEngine. It brings everyday browsing tools—tabs, bookmarks, history, downloads, and extensions—into a small, keyboard-friendly desktop app. Its settings and browser data are stored locally through Qt's application settings and profile storage.
 
-Run the modular application from the project root using either entry point:
+## Download
+
+The current stable release is **0.1.0**. Download the Windows installer from the [PyVoyager 0.1.0 release page](https://github.com/HMZSTUDIOS98/PyVoyager/releases/tag/v0.1.0).
+
+The installer supports first-time installation and detects an existing PyVoyager installation so you can update, repair, or remove it. Updates are checked when the browser starts and once an hour while it is open. When a newer release is found, PyVoyager can download its setup file, verify the SHA-256 digest published by GitHub, and open the installer after you confirm.
+
+## What PyVoyager does
+
+### Browse and manage tabs
+
+- Visit web addresses or search from the address bar. Choose Google, Bing, or DuckDuckGo as the search engine.
+- Use multiple tabs, restore the previous normal browsing session, and reopen recently closed tabs.
+- Pin tabs, search open tabs by title or address, mute a tab, or close the other tabs from the tab context menu.
+- Save a page as a screenshot.
+
+### Keep a personal library
+
+- Save pages to bookmarks or a reading list, and revisit pages from browsing history.
+- Import and export bookmarks as JSON so you can back them up or move them.
+
+### Manage downloads
+
+- Choose a download folder and decide whether PyVoyager should ask where to save each file.
+- View progress, transfer speed, and file size; pause or resume active downloads, and dismiss completed entries.
+- Optionally hand HTTP, HTTPS, and FTP downloads to Internet Download Manager (IDM).
+
+IDM does not receive the browser's cookies or authorization headers, so downloads that require a signed-in browser session may fail. Browser-generated `blob:` and `data:` downloads stay in PyVoyager.
+
+### Use compatible browser extensions
+
+- Install extensions from the Chrome Web Store using a store link or extension ID, or load an unpacked extension from disk.
+- Review an extension's requested permissions, enable or disable it, and remove it.
+
+Extension support depends on Qt WebEngine and the extension's APIs; some Chrome extensions may not work or may need a browser restart after installation. Extensions are unavailable in private windows.
+
+### Choose appearance and privacy settings
+
+- Switch between light and dark themes, set a home page, and choose a search engine.
+- Open a private window with a separate in-memory web profile, memory cache, and non-persistent cookies. Private-window visits are not added to PyVoyager's saved history or restored tab session.
+
+Private browsing limits data saved by PyVoyager on this device; it does not make web activity anonymous to websites, networks, or internet providers.
+
+### Check pages safely
+
+PyVoyager blocks pages with TLS certificate errors and displays a warning instead of silently bypassing certificate validation.
+
+## Run from source
+
+Use Python 3.13 and install the project dependencies:
 
 ```powershell
-python main.py
+python -m pip install -r requirements.txt
 ```
 
-or:
+Run the browser from the project root:
 
 ```powershell
 python -m pyvoyager
 ```
 
-VS Code can also run the package entry file directly:
+You can also use `python main.py` or `python pyvoyager/__main__.py`.
+
+## Build the Windows installer
+
+Install PyInstaller in the active Python environment and install Inno Setup 7. Then run:
 
 ```powershell
-python pyvoyager/__main__.py
+python -m pip install pyinstaller
+./build_setup.ps1
 ```
 
-Check the latest GitHub Release from the official PyVoyager repository
-(`HMZSTUDIOS98/PyVoyager`):
+The script builds the onedir application with PyInstaller, then compiles `installer/setup.iss` with Inno Setup. The resulting installer is written to `.release-build/installer-output/`. The build script checks `D:\Inno Setup 7\ISCC.exe` first and also looks for Inno Setup in common Program Files folders.
 
-```powershell
-python -m pyvoyager.core.updater
-```
+## Project layout
 
-Optionally open the official release page:
+- `pyvoyager/core/` — runtime paths, browser profile support, and GitHub release updater.
+- `pyvoyager/ui/` — browser window, tabs, settings, and downloads.
+- `pyvoyager/extensions/` — extension download, storage, and management.
+- `pyvoyager/assets/` — application branding and installer art.
+- `installer/setup.iss` — Inno Setup configuration, including update/repair/removal choices.
+- `build_exe.ps1` and `build_setup.ps1` — Windows packaging scripts.
 
-```powershell
-python -m pyvoyager.core.updater --open
-```
+## License
 
-## Internet Download Manager
-
-Enable IDM in **Settings > General** and select `IDMan.exe` if it is not found
-automatically. HTTP, HTTPS, and FTP download URLs are handed to IDM through its
-documented command-line interface; IDM can resume downloads when the server
-supports resuming. Browser-created `blob:`/`data:` downloads stay in QtWebEngine.
-The command-line handoff does not transfer browser cookies or authorization
-headers, so downloads that require an authenticated browser session may fail in
-IDM.
-
-## Project structure
-
-- `pyvoyager/core/`: runtime, browser profile setup, and release checking.
-- `pyvoyager/ui/`: main window, browser tabs, settings, and downloads.
-- `pyvoyager/extensions/`: Chrome Web Store installation and extension management.
-- `pyvoyager/assets/`: application icon and download animation.
-- `installer/`: Inno Setup script and installer build tools.
-- `PyVoyager.py`: legacy single-file version, retained for reference.
-
-## Browser features
-
-- Bookmarks, browsing history, and a reading list are available from the toolbar.
-- Open tabs are restored at the next normal launch.
-- **Gizli pencere** uses an in-memory profile and does not save browsing history or session tabs.
-- Search tabs from the toolbar and toggle audio for the active tab.
-- Download entries stay visible after finishing until dismissed. IDM handoff may not work for downloads requiring the browser's login session.
-- TLS certificate errors block the page and show a warning; the browser does not silently bypass certificate validation.
-
-## Internet Download Manager
-
-Enable IDM in **Settings > General** and select `IDMan.exe` if it is not found
-automatically. HTTP, HTTPS, and FTP URLs are handed to IDM. Resuming after a
-connection drop depends on the remote server supporting resume requests. IDM's
-command-line handoff does not include browser cookies or authorization headers,
-so authenticated downloads may fail; browser-generated `blob:` and `data:` URLs
-remain with QtWebEngine.
+PyVoyager is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
