@@ -8,7 +8,7 @@ import re
 from PyQt6.QtCore import QObject, QStandardPaths, QUrl, pyqtSignal
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from .updater import is_newer_version, normalize_repository
+from .updater import DEFAULT_GITHUB_REPOSITORY, is_newer_version
 from .runtime import APP_VERSION
 
 
@@ -33,14 +33,10 @@ class UpdateController(QObject):
         self._download_error = ""
         self._cancel_requested = False
 
-    def check(self, repository_value):
+    def check(self):
         if self._check_reply is not None or self._download_reply is not None:
             return
-        try:
-            repository = normalize_repository(repository_value)
-        except ValueError:
-            return
-
+        repository = DEFAULT_GITHUB_REPOSITORY
         request = QNetworkRequest(QUrl(f"https://api.github.com/repos/{repository}/releases/latest"))
         request.setRawHeader(b"Accept", b"application/vnd.github+json")
         request.setRawHeader(b"User-Agent", f"PyVoyager/{APP_VERSION}".encode("ascii"))

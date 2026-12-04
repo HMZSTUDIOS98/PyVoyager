@@ -59,7 +59,6 @@ class PyVoyager(QMainWindow):
             "use_idm", os.path.isfile(default_idm_executable), type=bool
         )
         self.theme = str(self.settings.value("theme", "dark"))
-        self.github_repository = str(self.settings.value("github_repository", ""))
         self._color_scheme_worker = None
         self._cdp_connections = {}
         self._pending_color_scheme = None
@@ -253,7 +252,6 @@ class PyVoyager(QMainWindow):
             self.download_directory,
             self.ask_download_location,
             self.theme,
-            self.github_repository,
             self.use_idm,
             self.idm_executable,
             self,
@@ -287,7 +285,6 @@ class PyVoyager(QMainWindow):
         self.download_directory = download_directory
         self.ask_download_location = dialog.ask_download_location_check.isChecked()
         self.theme = dialog.theme_combo.currentData()
-        self.github_repository = dialog.github_repository_edit.text().strip()
         self.use_idm = use_idm
         self.idm_executable = idm_executable
         self.settings.setValue("homepage", self.homepage)
@@ -295,7 +292,6 @@ class PyVoyager(QMainWindow):
         self.settings.setValue("download_directory", self.download_directory)
         self.settings.setValue("ask_download_location", self.ask_download_location)
         self.settings.setValue("theme", self.theme)
-        self.settings.setValue("github_repository", self.github_repository)
         self.settings.setValue("use_idm", self.use_idm)
         self.settings.setValue("idm_executable", self.idm_executable)
         self.apply_interface_theme()
@@ -304,8 +300,7 @@ class PyVoyager(QMainWindow):
     def check_for_updates(self):
         if self.incognito or not self.update_controller:
             return
-        if self.github_repository.strip():
-            self.update_controller.check(self.github_repository)
+        self.update_controller.check()
 
     def handle_update_available(self, release):
         if self.settings.value("updates/notified_version", "") == release["tag"]:

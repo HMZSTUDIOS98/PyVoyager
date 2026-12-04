@@ -6,18 +6,9 @@ import webbrowser
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from PyQt6.QtCore import QSettings
-
 from .runtime import APP_VERSION
 
-
-def normalize_repository(value):
-    repository = value.strip()
-    repository = re.sub(r"^https?://github\.com/", "", repository, flags=re.IGNORECASE)
-    repository = repository.removesuffix(".git").strip("/")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
-        raise ValueError("Depo adresi owner/repository biçiminde olmalı.")
-    return repository
+DEFAULT_GITHUB_REPOSITORY = "HMZSTUDIOS98/PyVoyager"
 
 
 def _parse_semver(value):
@@ -83,29 +74,14 @@ def main(argv=None):
         description="PyVoyager için GitHub'daki son sürümü denetle."
     )
     parser.add_argument(
-        "repository",
-        nargs="?",
-        help="GitHub deposu (owner/repository); belirtilmezse Ayarlar'daki değer kullanılır.",
-    )
-    parser.add_argument(
         "--open",
         action="store_true",
         help="Yayının GitHub sayfasını varsayılan tarayıcıda aç.",
     )
     args = parser.parse_args(argv)
 
-    repository_value = args.repository or QSettings(
-        "PyVoyager", "PyVoyager"
-    ).value("github_repository", "", type=str)
     try:
-        repository = normalize_repository(repository_value)
-    except ValueError as error:
-        print(f"Hata: {error}", file=sys.stderr)
-        print("Örnek: python -m pyvoyager.core.updater kullanici/PyVoyager", file=sys.stderr)
-        return 2
-
-    try:
-        latest, release_url = fetch_latest_release(repository)
+        latest, release_url = fetch_latest_release(DEFAULT_GITHUB_REPOSITORY)
     except HTTPError as error:
         if error.code == 404:
             print("Bu depoda yayınlanmış bir GitHub Release bulunamadı.", file=sys.stderr)

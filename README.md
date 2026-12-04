@@ -22,16 +22,17 @@ VS Code can also run the package entry file directly:
 python pyvoyager/__main__.py
 ```
 
-Check the latest GitHub Release from the repository saved in Settings:
+Check the latest GitHub Release from the official PyVoyager repository
+(`HMZSTUDIOS98/PyVoyager`):
 
 ```powershell
 python -m pyvoyager.core.updater
 ```
 
-Or provide a repository directly and optionally open its release page:
+Optionally open the official release page:
 
 ```powershell
-python -m pyvoyager.core.updater owner/repository --open
+python -m pyvoyager.core.updater --open
 ```
 
 ## Internet Download Manager

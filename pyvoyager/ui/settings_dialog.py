@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core.runtime import APP_ASSETS_DIR, APP_VERSION, THEME_COLORS, default_idm_executable
-from ..core.updater import is_newer_version, normalize_repository
+from ..core.updater import DEFAULT_GITHUB_REPOSITORY, is_newer_version
 
 
 class AnimatedCharacter(QDialog):
@@ -64,7 +64,6 @@ class SettingsDialog(QDialog):
         download_directory,
         ask_download_location,
         theme,
-        github_repository="",
         use_idm=False,
         idm_executable="",
         parent=None,
@@ -130,10 +129,9 @@ class SettingsDialog(QDialog):
         )
         idm_note.setWordWrap(True)
 
-        self.github_repository_edit = QLineEdit(github_repository)
-        self.github_repository_edit.setPlaceholderText("owner/repository")
-        self.github_repository_edit.setToolTip(
-            "GitHub depo yolu; örnek: kullanici/PyVoyager"
+        self.github_repository_label = QLabel(DEFAULT_GITHUB_REPOSITORY)
+        self.github_repository_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         self.update_command_label = QLabel("python -m pyvoyager.core.updater")
         self.update_command_label.setTextInteractionFlags(
@@ -210,7 +208,7 @@ class SettingsDialog(QDialog):
             else:
                 card_layout.addWidget(QLabel("Sürüm ve güncelleme"))
                 form.addRow("Kurulu sürüm", version_label)
-                form.addRow("GitHub deposu", self.github_repository_edit)
+                form.addRow("Güncelleme kaynağı", self.github_repository_label)
                 form.addRow("Komut satırı", self.update_command_label)
                 card_layout.addLayout(form)
                 automatic_note = QLabel("PyVoyager açılışta ve uygulama açık kaldığı sürece saatte bir yeni sürümü denetler.")
@@ -302,18 +300,11 @@ class SettingsDialog(QDialog):
             self.idm_executable_edit.setText(executable)
 
     def check_for_updates(self):
-        try:
-            repository = normalize_repository(self.github_repository_edit.text())
-        except ValueError:
-            self.update_status.setText("GitHub deposunu owner/repository biçiminde gir.")
-            self.github_repository_edit.setFocus()
-            return
-
         self.check_update_button.setEnabled(False)
         self.open_release_button.setEnabled(False)
         self.update_status.setText("GitHub Releases denetleniyor...")
         request = QNetworkRequest(QUrl(
-            f"https://api.github.com/repos/{repository}/releases/latest"
+            f"https://api.github.com/repos/{DEFAULT_GITHUB_REPOSITORY}/releases/latest"
         ))
         request.setRawHeader(b"Accept", b"application/vnd.github+json")
         request.setRawHeader(b"User-Agent", f"PyVoyager/{APP_VERSION}".encode("ascii"))
