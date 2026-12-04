@@ -1,7 +1,7 @@
 import json
 import os
 
-from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import QSize, Qt, QSettings, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices, QIcon, QMovie, QPixmap
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PyQt6.QtWidgets import (
@@ -66,6 +66,8 @@ class SettingsDialog(QDialog):
         theme,
         use_idm=False,
         idm_executable="",
+        restore_tabs=True,
+        force_dark_pages=False,
         parent=None,
     ):
         super().__init__(parent)
@@ -103,6 +105,13 @@ class SettingsDialog(QDialog):
         self.theme_combo.addItem("Açık", "light")
         theme_index = self.theme_combo.findData(theme)
         self.theme_combo.setCurrentIndex(max(theme_index, 0))
+        self.force_dark_pages_check = QCheckBox("Web sayfalarını koyu tema ile zorla göster")
+        self.force_dark_pages_check.setChecked(force_dark_pages)
+        self.force_dark_pages_check.setToolTip(
+            "Qt WebEngine'in koyu tema dönüştürmesini kullanır; bazı sayfaların görünümünü değiştirebilir."
+        )
+        self.restore_tabs_check = QCheckBox("Son oturumdaki sekmeleri açılışta geri yükle")
+        self.restore_tabs_check.setChecked(restore_tabs)
 
         self.download_directory_edit = QLineEdit(download_directory)
         browse_button = QPushButton("Gözat...")
@@ -146,6 +155,10 @@ class SettingsDialog(QDialog):
         self.open_release_button = QPushButton("GitHub sürüm sayfasını aç")
         self.open_release_button.setEnabled(False)
         self.open_release_button.clicked.connect(self.open_release_page)
+        self.clear_history_button = QPushButton("Gezinme geçmişini temizle")
+        self.clear_history_button.clicked.connect(self.clear_browsing_history)
+        self.manage_extensions_button = QPushButton("Eklentileri yönet")
+        self.manage_extensions_button.clicked.connect(self.open_extensions_manager)
 
         self.navigation = QListWidget()
         self.navigation.setObjectName("settingsNavigation")
@@ -156,10 +169,14 @@ class SettingsDialog(QDialog):
         page_specs = (
             ("Genel", "icons/settings.svg", "banners/settings_banner.png"),
             ("Görünüm", "icons/appearance.svg", "banners/appearance_banner.png"),
-            ("Hakkında ve güncellemeler", "icons/updates.svg", "banners/updates_banner.png"),
+            ("Sekmeler ve gizlilik", None, "banners/offline_banner.png"),
+            ("İndirmeler", None, "banners/downloads_banner.png"),
+            ("Eklentiler", None, "banners/settings_banner.png"),
+            ("Güncellemeler", "icons/updates.svg", "banners/updates_banner.png"),
         )
         for title, icon_name, banner_name in page_specs:
-            item = QListWidgetItem(QIcon(os.path.join(APP_ASSETS_DIR, icon_name)), title)
+            icon = QIcon(os.path.join(APP_ASSETS_DIR, icon_name)) if icon_name else QIcon()
+            item = QListWidgetItem(icon, title)
             item.setSizeHint(QSize(180, 48))
             self.navigation.addItem(item)
             page = QWidget()
@@ -187,24 +204,52 @@ class SettingsDialog(QDialog):
             form.setVerticalSpacing(15)
 
             if title == "Genel":
-                card_layout.addWidget(QLabel("Gezinme ve indirmeler"))
+                card_layout.addWidget(QLabel("Gezinme"))
                 form.addRow("Ana sayfa", self.homepage_edit)
                 form.addRow("Arama motoru", self.search_engine_combo)
+                card_layout.addLayout(form)
+            elif title == "Görünüm":
+                card_layout.addWidget(QLabel("Uygulama ve web görünümü"))
+                form.addRow("Renk teması", self.theme_combo)
+                card_layout.addLayout(form)
+                card_layout.addWidget(self.force_dark_pages_check)
+                note = QLabel(
+                    "Tema değişince tüm açık sayfalara açık/koyu renk tercihi iletilir."
+                    " Zorla koyu tema, bunu desteklemeyen sayfaları da dönüştürür."
+                )
+                note.setObjectName("settingsNote")
+                note.setWordWrap(True)
+                card_layout.addWidget(note)
+            elif title == "Sekmeler ve gizlilik":
+                card_layout.addWidget(QLabel("Oturum"))
+                card_layout.addWidget(self.restore_tabs_check)
+                privacy_note = QLabel(
+                    "Gizli pencereler geçici bir web profili kullanır; ziyaretler PyVoyager geçmişine ve "
+                    "geri yüklenen sekmelere eklenmez."
+                )
+                privacy_note.setObjectName("settingsNote")
+                privacy_note.setWordWrap(True)
+                card_layout.addWidget(privacy_note)
+                card_layout.addWidget(self.clear_history_button)
+            elif title == "İndirmeler":
+                card_layout.addWidget(QLabel("İndirme konumu ve yöneticisi"))
                 form.addRow("İndirme klasörü", directory_layout)
-                form.addRow("İndirme konumu", self.ask_download_location_check)
-                form.addRow("İndirmeleri IDM ile aç", self.use_idm_check)
+                form.addRow("Her indirmede konum sor", self.ask_download_location_check)
+                form.addRow("IDM'e devret", self.use_idm_check)
                 form.addRow("IDM uygulama yolu", idm_path_layout)
                 card_layout.addLayout(form)
                 idm_note.setObjectName("settingsNote")
                 card_layout.addWidget(idm_note)
-            elif title == "Görünüm":
-                card_layout.addWidget(QLabel("Arayüz"))
-                form.addRow("Renk teması", self.theme_combo)
-                card_layout.addLayout(form)
-                note = QLabel("Tema değişikliği ana pencereye Kaydet düğmesine bastıktan sonra uygulanır.")
-                note.setObjectName("settingsNote")
-                note.setWordWrap(True)
-                card_layout.addWidget(note)
+            elif title == "Eklentiler":
+                card_layout.addWidget(QLabel("Chrome Web Mağazası ve yerel eklentiler"))
+                extensions_note = QLabel(
+                    "Eklentileri kurabilir, etkinleştirip devre dışı bırakabilir veya kaldırabilirsin. "
+                    "Qt WebEngine ile uyumluluk eklentiye göre değişebilir; gizli pencerelerde eklentiler kapalıdır."
+                )
+                extensions_note.setObjectName("settingsNote")
+                extensions_note.setWordWrap(True)
+                card_layout.addWidget(extensions_note)
+                card_layout.addWidget(self.manage_extensions_button)
             else:
                 card_layout.addWidget(QLabel("Sürüm ve güncelleme"))
                 form.addRow("Kurulu sürüm", version_label)
@@ -281,6 +326,23 @@ class SettingsDialog(QDialog):
             " QDialogButtonBox QPushButton[text='Save'] { background: %(accent)s; color: %(selected_text)s; }"
             % colors
         )
+
+    def clear_browsing_history(self):
+        answer = QMessageBox.question(
+            self,
+            "Geçmişi temizle",
+            "Kaydedilmiş gezinme geçmişi silinsin mi?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            QSettings("PyVoyager", "PyVoyager").remove("history")
+            self.clear_history_button.setText("Gezinme geçmişi temizlendi")
+
+    def open_extensions_manager(self):
+        owner = self.parentWidget()
+        if owner and hasattr(owner, "open_extensions"):
+            owner.open_extensions()
 
     def choose_download_directory(self):
         directory = QFileDialog.getExistingDirectory(

@@ -1,7 +1,7 @@
 import os
 from urllib.parse import quote
 
-from PyQt6.QtCore import QProcess, QSettings, QStandardPaths, QTimer, Qt, QUrl
+from PyQt6.QtCore import QProcess, QSettings, QSize, QStandardPaths, QTimer, Qt, QUrl
 from PyQt6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPalette
 from PyQt6.QtWidgets import (
     QApplication,
@@ -17,8 +17,16 @@ from PyQt6.QtWidgets import (
     QMenu,
     QInputDialog,
     QProgressDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEngineProfile
+from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEngineProfile, QWebEngineSettings
 
 from ..core import runtime
 from ..core.updates import UpdateController
@@ -38,6 +46,7 @@ class PyVoyager(QMainWindow):
 
         self.settings = QSettings("PyVoyager", "PyVoyager")
         self._closed_tabs = []
+        self._private_windows = []
         default_download_directory = QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.DownloadLocation
         )
@@ -59,6 +68,8 @@ class PyVoyager(QMainWindow):
             "use_idm", os.path.isfile(default_idm_executable), type=bool
         )
         self.theme = str(self.settings.value("theme", "dark"))
+        self.restore_tabs = self.settings.value("session/restore_tabs", True, type=bool)
+        self.force_dark_pages = self.settings.value("appearance/force_dark_pages", False, type=bool)
         self._color_scheme_worker = None
         self._cdp_connections = {}
         self._pending_color_scheme = None
@@ -74,6 +85,10 @@ class PyVoyager(QMainWindow):
         self.web_profile.setPersistentCookiesPolicy(
             QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies if incognito
             else QWebEngineProfile.PersistentCookiesPolicy.AllowPersistentCookies
+        )
+        self.web_profile.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.ForceDarkMode,
+            self.force_dark_pages,
         )
 
         # Chrome Web Mağazası'nın "Chrome'a geçin" uyarısını engellemek için User-Agent ayarı
@@ -126,7 +141,35 @@ class PyVoyager(QMainWindow):
         self.splitter = QSplitter(Qt.Orientation.Vertical)
         self.splitter.addWidget(self.tabs)
         self.splitter.addWidget(self.downloads_panel)
-        self.setCentralWidget(self.splitter)
+        self.update_notice = QFrame()
+        self.update_notice.setObjectName("updateNotice")
+        notice_layout = QHBoxLayout(self.update_notice)
+        notice_layout.setContentsMargins(14, 8, 10, 8)
+        notice_layout.setSpacing(8)
+        self.update_notice_label = QLabel()
+        self.update_notice_label.setObjectName("updateNoticeLabel")
+        self.update_notice_label.setWordWrap(True)
+        notice_layout.addWidget(self.update_notice_label, 1)
+        self.update_release_button = QPushButton("Yenilikler")
+        self.update_release_button.clicked.connect(self.open_update_release)
+        notice_layout.addWidget(self.update_release_button)
+        self.update_install_button = QPushButton("İndir ve kur")
+        self.update_install_button.setObjectName("updateInstallButton")
+        self.update_install_button.clicked.connect(self.begin_update_download)
+        notice_layout.addWidget(self.update_install_button)
+        self.update_later_button = QToolButton()
+        self.update_later_button.setText("Daha sonra")
+        self.update_later_button.clicked.connect(self.dismiss_update_notice)
+        notice_layout.addWidget(self.update_later_button)
+        self.update_notice.hide()
+
+        central_widget = QWidget()
+        central_layout = QVBoxLayout(central_widget)
+        central_layout.setContentsMargins(0, 0, 0, 0)
+        central_layout.setSpacing(0)
+        central_layout.addWidget(self.update_notice)
+        central_layout.addWidget(self.splitter, 1)
+        self.setCentralWidget(central_widget)
 
         self.toolbar = QToolBar()
         self.addToolBar(self.toolbar)
@@ -138,7 +181,10 @@ class PyVoyager(QMainWindow):
 
         self.init_ui()
         self.apply_interface_theme()
-        session = self.settings.value("session/tabs", [], type=list) if not incognito else []
+        session = (
+            self.settings.value("session/tabs", [], type=list)
+            if not incognito and self.restore_tabs else []
+        )
         session = [url for url in session if isinstance(url, str) and url.startswith(("http://", "https://"))]
         if session:
             for url in session:
@@ -163,6 +209,10 @@ class PyVoyager(QMainWindow):
             QTimer.singleShot(4000, self.check_for_updates)
 
     def init_ui(self):
+        self.toolbar.setMovable(False)
+        self.toolbar.setFloatable(False)
+        self.toolbar.setIconSize(QSize(18, 18))
+        self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         actions = (
             (QStyle.StandardPixmap.SP_ArrowBack, "Geri", self.go_back),
             (QStyle.StandardPixmap.SP_ArrowForward, "İleri", self.go_forward),
@@ -175,13 +225,41 @@ class PyVoyager(QMainWindow):
             action.triggered.connect(callback)
             self.toolbar.addAction(action)
 
-        new_tab_action = QAction("Yeni sekme", self)
+        new_tab_action = QAction(
+            self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogNewFolder),
+            "Yeni sekme",
+            self,
+        )
+        new_tab_action.setToolTip("Yeni sekme")
         new_tab_action.triggered.connect(self.add_new_tab)
         self.toolbar.addAction(new_tab_action)
 
-        private_action = QAction("Gizli pencere", self)
-        private_action.triggered.connect(self.open_private_window)
-        self.toolbar.addAction(private_action)
+        self.url_bar.setObjectName("addressBar")
+        self.url_bar.setPlaceholderText("Ara veya web adresi gir")
+        self.url_bar.setMinimumWidth(320)
+        self.url_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.toolbar.addWidget(self.url_bar)
+
+        bookmark_action = QAction(
+            self.style().standardIcon(QStyle.StandardPixmap.SP_DialogSaveButton),
+            "Yer imlerine ekle",
+            self,
+        )
+        bookmark_action.setToolTip("Yer imlerine ekle")
+        bookmark_action.triggered.connect(lambda: self.save_library_entry("bookmarks"))
+        self.toolbar.addAction(bookmark_action)
+
+        downloads_action = QAction(
+            self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton),
+            "İndirilenler",
+            self,
+        )
+        downloads_action.setToolTip("İndirilenler")
+        downloads_action.triggered.connect(self.toggle_downloads_panel)
+        self.toolbar.addAction(downloads_action)
+
+        self.private_action = QAction("Gizli pencere", self)
+        self.private_action.triggered.connect(self.open_private_window)
         self.bookmarks_menu = QMenu("Yer İmleri", self)
         self.history_menu = QMenu("Geçmiş", self)
         self.reading_menu = QMenu("Okuma Listesi", self)
@@ -189,7 +267,6 @@ class PyVoyager(QMainWindow):
         self.library_menu.addMenu(self.bookmarks_menu)
         self.library_menu.addMenu(self.history_menu)
         self.library_menu.addMenu(self.reading_menu)
-        self.toolbar.addAction(self.library_menu.menuAction())
         self.refresh_library_menus()
         self.bookmarks_menu.addSeparator()
         self.bookmarks_menu.addAction("Yer imlerini dışa aktar…", self.export_bookmarks)
@@ -200,30 +277,36 @@ class PyVoyager(QMainWindow):
         self.tabs_search = QLineEdit()
         self.tabs_search.setPlaceholderText("Sekmelerde ara…")
         self.tabs_search.textChanged.connect(self.filter_tabs)
-        audio_action = QAction("Sekme sesini aç/kapat", self)
-        audio_action.triggered.connect(self.toggle_current_tab_audio)
-        self.audio_action = audio_action
+        self.audio_action = QAction("Sekme sesini aç/kapat", self)
+        self.audio_action.triggered.connect(self.toggle_current_tab_audio)
 
         self.pin_tab_action = QAction("Sekmeyi sabitle", self)
         self.pin_tab_action.triggered.connect(self.toggle_pin_tab)
-        self.toolbar.addWidget(self.url_bar)
-
         screenshot_action = QAction("Ekran görüntüsü", self)
         screenshot_action.triggered.connect(self.capture_screenshot)
-        self.toolbar.addAction(screenshot_action)
-
         settings_action = QAction("Ayarlar", self)
         settings_action.triggered.connect(self.open_settings)
-        self.toolbar.addAction(settings_action)
-
-        downloads_action = QAction("İndirilenler", self)
-        downloads_action.triggered.connect(self.toggle_downloads_panel)
-        self.toolbar.addAction(downloads_action)
-
         extensions_action = QAction("Eklentiler", self)
-        extensions_action.setToolTip("Chrome eklentilerini yönet")
         extensions_action.triggered.connect(self.open_extensions)
-        self.toolbar.addAction(extensions_action)
+
+        self.more_menu = QMenu("Diğer araçlar", self)
+        self.more_menu.addAction(self.library_menu.menuAction())
+        search_tabs_action = QAction("Sekmelerde ara…", self)
+        search_tabs_action.triggered.connect(self.prompt_tab_search)
+        self.more_menu.addAction(search_tabs_action)
+        self.more_menu.addAction(self.reopen_tab_action)
+        self.more_menu.addAction(self.private_action)
+        self.more_menu.addSeparator()
+        self.more_menu.addAction(screenshot_action)
+        self.more_menu.addAction(extensions_action)
+        self.more_menu.addAction(settings_action)
+        more_button = QToolButton(self.toolbar)
+        more_button.setText("⋯")
+        more_button.setToolTip("Diğer araçlar")
+        more_button.setAccessibleName("Diğer araçlar")
+        more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more_button.setMenu(self.more_menu)
+        self.toolbar.addWidget(more_button)
 
     def open_extensions(self):
         if self.incognito:
@@ -254,9 +337,13 @@ class PyVoyager(QMainWindow):
             self.theme,
             self.use_idm,
             self.idm_executable,
-            self,
+            restore_tabs=self.restore_tabs,
+            force_dark_pages=self.force_dark_pages,
+            parent=self,
         )
-        if dialog.exec() != SettingsDialog.DialogCode.Accepted:
+        result = dialog.exec()
+        self.refresh_library_menus()
+        if result != SettingsDialog.DialogCode.Accepted:
             return
 
         homepage = dialog.homepage_edit.text().strip()
@@ -285,6 +372,8 @@ class PyVoyager(QMainWindow):
         self.download_directory = download_directory
         self.ask_download_location = dialog.ask_download_location_check.isChecked()
         self.theme = dialog.theme_combo.currentData()
+        self.restore_tabs = dialog.restore_tabs_check.isChecked()
+        self.force_dark_pages = dialog.force_dark_pages_check.isChecked()
         self.use_idm = use_idm
         self.idm_executable = idm_executable
         self.settings.setValue("homepage", self.homepage)
@@ -292,9 +381,25 @@ class PyVoyager(QMainWindow):
         self.settings.setValue("download_directory", self.download_directory)
         self.settings.setValue("ask_download_location", self.ask_download_location)
         self.settings.setValue("theme", self.theme)
+        self.settings.setValue("session/restore_tabs", self.restore_tabs)
+        self.settings.setValue("appearance/force_dark_pages", self.force_dark_pages)
         self.settings.setValue("use_idm", self.use_idm)
         self.settings.setValue("idm_executable", self.idm_executable)
+        if not self.restore_tabs:
+            self.settings.remove("session/tabs")
+        self.web_profile.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.ForceDarkMode,
+            self.force_dark_pages,
+        )
         self.apply_interface_theme()
+        for private_window in list(self._private_windows):
+            private_window.theme = self.theme
+            private_window.force_dark_pages = self.force_dark_pages
+            private_window.web_profile.settings().setAttribute(
+                QWebEngineSettings.WebAttribute.ForceDarkMode,
+                self.force_dark_pages,
+            )
+            private_window.apply_interface_theme()
         self.check_for_updates()
 
     def check_for_updates(self):
@@ -305,36 +410,37 @@ class PyVoyager(QMainWindow):
     def handle_update_available(self, release):
         if self.settings.value("updates/notified_version", "") == release["tag"]:
             return
-        self.settings.setValue("updates/notified_version", release["tag"])
-        self.settings.sync()
+        self._pending_update_release = release
+        self.update_notice_label.setText(f"PyVoyager {release['tag']} sürümü hazır.")
+        self.update_install_button.setVisible(bool(release.get("asset", {}).get("digest")))
+        self.update_notice.show()
 
-        box = QMessageBox(self)
-        box.setWindowTitle("PyVoyager güncellemesi")
-        box.setIcon(QMessageBox.Icon.Information)
-        box.setText(f"PyVoyager {release['tag']} sürümü bulundu.")
-        notes = release.get("notes", "").strip()
-        if notes:
-            box.setInformativeText(notes[:1200] + ("…" if len(notes) > 1200 else ""))
-        can_download = bool(release.get("asset", {}).get("digest"))
-        install_button = None
-        if can_download:
-            install_button = box.addButton("Setup'ı indir ve kur", QMessageBox.ButtonRole.AcceptRole)
-        page_button = box.addButton("Sürüm sayfası", QMessageBox.ButtonRole.ActionRole)
-        box.addButton("Daha sonra", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is install_button:
-            self._pending_update_asset = release["asset"]
-            self._update_progress = QProgressDialog("Kurulum dosyası indiriliyor…", "İptal", 0, 100, self)
-            self._update_progress.setWindowTitle("PyVoyager güncellemesi")
-            self._update_progress.setMinimumDuration(0)
-            self._update_progress.setAutoClose(False)
-            self._update_progress.setAutoReset(False)
-            self._update_progress.canceled.connect(self.update_controller.cancel_download)
-            self._update_progress.show()
-            self.update_controller.download_setup(self._pending_update_asset)
-        elif clicked is page_button:
+    def open_update_release(self):
+        release = getattr(self, "_pending_update_release", None)
+        if release and release.get("url"):
             QDesktopServices.openUrl(QUrl(release["url"]))
+
+    def dismiss_update_notice(self):
+        release = getattr(self, "_pending_update_release", None)
+        if release:
+            self.settings.setValue("updates/notified_version", release["tag"])
+            self.settings.sync()
+        self.update_notice.hide()
+
+    def begin_update_download(self):
+        release = getattr(self, "_pending_update_release", None)
+        asset = release.get("asset") if release else None
+        if not asset or not self.update_controller:
+            return
+        self._pending_update_asset = asset
+        self._update_progress = QProgressDialog("Kurulum dosyası indiriliyor…", "İptal", 0, 100, self)
+        self._update_progress.setWindowTitle("PyVoyager güncellemesi")
+        self._update_progress.setMinimumDuration(0)
+        self._update_progress.setAutoClose(False)
+        self._update_progress.setAutoReset(False)
+        self._update_progress.canceled.connect(self.update_controller.cancel_download)
+        self._update_progress.show()
+        self.update_controller.download_setup(asset)
 
     def update_download_progress(self, received, total):
         dialog = getattr(self, "_update_progress", None)
@@ -434,13 +540,24 @@ class PyVoyager(QMainWindow):
             )
 
         self.toolbar.setStyleSheet(
-            "QToolBar { background: %(window)s; border: none; spacing: 4px; }"
-            " QToolButton { color: %(text)s; padding: 5px; }"
+            "QToolBar { background: %(window)s; border: none; spacing: 6px; padding: 4px 8px; }"
+            " QToolButton { color: %(text)s; padding: 6px; border-radius: 6px; }"
             " QToolButton:hover { background: %(raised)s; }" % colors
         )
         self.url_bar.setStyleSheet(
             "background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; "
-            "padding: 4px; border-radius: 4px;" % colors
+            "padding: 7px 12px; border-radius: 9px; min-height: 20px;" % colors
+        )
+        self.update_notice.setStyleSheet(
+            "QFrame#updateNotice { background: %(raised)s; border-bottom: 1px solid %(border)s; }"
+            " QLabel#updateNoticeLabel { color: %(text)s; font-size: 13px; }"
+            " QPushButton { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s;"
+            " border-radius: 6px; padding: 6px 12px; }"
+            " QPushButton:hover, QToolButton:hover { border-color: %(accent)s; }"
+            " QPushButton#updateInstallButton { background: %(accent)s; color: %(selected_text)s;"
+            " border: none; font-weight: 600; }"
+            " QToolButton { color: %(muted)s; padding: 6px 9px; border: 1px solid transparent;"
+            " border-radius: 6px; }" % colors
         )
         self.status.setStyleSheet(
             "QStatusBar { background: %(window)s; color: %(muted)s; "
@@ -454,12 +571,21 @@ class PyVoyager(QMainWindow):
         )
         for index in range(self.tabs.count()):
             tab = self.tabs.widget(index)
+            if hasattr(tab, "browser"):
+                tab.browser.settings().setAttribute(
+                    QWebEngineSettings.WebAttribute.ForceDarkMode,
+                    self.force_dark_pages,
+                )
             if hasattr(tab, "set_theme"):
                 tab.set_theme(self.theme)
         self.schedule_page_color_scheme_sync()
 
     def add_new_tab(self, url=None, background=False):
         browser_tab = BrowserTab(profile=self.web_profile, homepage=self.homepage)
+        browser_tab.browser.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.ForceDarkMode,
+            self.force_dark_pages,
+        )
         if url:
             browser_tab.browser.setUrl(QUrl(url))
         index = self.tabs.addTab(browser_tab, "Yeni Sekme")
@@ -491,6 +617,10 @@ class PyVoyager(QMainWindow):
     def sync_page_color_scheme(self):
         if runtime.REMOTE_DEBUGGING_PORT is None:
             return
+        self.web_profile.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.ForceDarkMode,
+            self.force_dark_pages,
+        )
         color_scheme = "dark" if self.theme == "dark" else "light"
         if self._color_scheme_worker and self._color_scheme_worker.isRunning():
             self._pending_color_scheme = color_scheme
@@ -564,8 +694,17 @@ class PyVoyager(QMainWindow):
             self.record_history(browser_tab, browser_tab.browser.url())
 
     def open_private_window(self):
-        self._private_window = PyVoyager(incognito=True)
-        self._private_window.show()
+        private_window = PyVoyager(incognito=True)
+        private_window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self._private_windows.append(private_window)
+        private_window.destroyed.connect(
+            lambda *_args, target=private_window: self._forget_private_window(target)
+        )
+        private_window.show()
+
+    def _forget_private_window(self, window):
+        if window in self._private_windows:
+            self._private_windows.remove(window)
 
     def record_history(self, tab, url):
         if self.incognito or url.scheme() not in ("http", "https"):
@@ -811,8 +950,15 @@ class PyVoyager(QMainWindow):
 
     def closeEvent(self, event):
         if not self.incognito:
-            session = [self.tabs.widget(i).browser.url().toString() for i in range(self.tabs.count()) if self.tabs.widget(i)]
-            self.settings.setValue("session/tabs", session)
+            if self.restore_tabs:
+                session = [
+                    self.tabs.widget(i).browser.url().toString()
+                    for i in range(self.tabs.count())
+                    if self.tabs.widget(i)
+                ]
+                self.settings.setValue("session/tabs", session)
+            else:
+                self.settings.remove("session/tabs")
         self._color_scheme_timer.stop()
         if self._color_scheme_worker and self._color_scheme_worker.isRunning():
             self._color_scheme_worker.wait()

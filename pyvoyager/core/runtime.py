@@ -7,7 +7,7 @@ from http.client import HTTPConnection
 import websocket
 from PyQt6.QtCore import QThread
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_ASSETS_DIR = os.path.join(APP_ROOT, "assets")
 APP_ICON_PATH = os.path.join(APP_ASSETS_DIR, "brand", "PyVoyager-Logo.ico")
