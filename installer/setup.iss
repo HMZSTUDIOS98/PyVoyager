@@ -1,14 +1,21 @@
 #define MyAppName "PyVoyager"
-#define MyAppVersion "0.1.0-alpha.1"
+#define MyAppVersion "0.1.0"
+#define MyAppNumericVersion "0.1.0.0"
 #define MyAppPublisher "PyVoyager"
 #define MyAppExeName "PyVoyager.exe"
 #define MyAppId "{{C9D53D08-5171-4E9F-88AC-9309A8C5931E}"
+#ifndef MyAppSourceDir
+  #define MyAppSourceDir "..\dist\PyVoyager"
+#endif
 
 [Setup]
 AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
+VersionInfoVersion={#MyAppNumericVersion}
+VersionInfoProductVersion={#MyAppNumericVersion}
+VersionInfoDescription=PyVoyager Web Browser Installer
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\PyVoyager
 UsePreviousAppDir=yes
@@ -18,12 +25,16 @@ OutputBaseFilename=PyVoyager-Setup-{#MyAppVersion}
 SetupIconFile=..\pyvoyager\assets\brand\PyVoyager-Logo.ico
 WizardImageFile=..\pyvoyager\assets\installer\InstallerWelcome.png
 WizardSmallImageFile=..\pyvoyager\assets\installer\InstallerSmall.png
-WizardStyle=modern
+WizardStyle=modern dynamic
 Compression=lzma2
 SolidCompression=yes
-ArchitecturesInstallIn64BitMode=x64
+CloseApplications=yes
+RestartApplications=no
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
 
 [Languages]
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
@@ -47,7 +58,7 @@ Name: "application"; Description: "PyVoyager uygulaması"; Types: full compact c
 Name: "desktopicon"; Description: "Masaüstü kısayolu oluştur"; Flags: unchecked
 
 [Files]
-Source: "..\dist\PyVoyager\*"; DestDir: "{app}"; Components: application; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MyAppSourceDir}\*"; DestDir: "{app}"; Components: application; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\PyVoyager"; Filename: "{app}\{#MyAppExeName}"
@@ -55,3 +66,146 @@ Name: "{autodesktop}\PyVoyager"; Filename: "{app}\{#MyAppExeName}"; Tasks: deskt
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "PyVoyager'ı başlat"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  MaintPage: TWizardPage;
+  MaintInfoLbl: TNewStaticText;
+  RadioUpdate: TNewRadioButton;
+  RadioRepair: TNewRadioButton;
+  RadioUninstall: TNewRadioButton;
+  ExistingFound: Boolean;
+  CanUpdate: Boolean;
+  AutoUpdateMode: Boolean;
+  InstalledVer: String;
+  InstalledDir: String;
+  UninstallCmd: String;
+
+function UninstallKeyPath(): String;
+begin
+  Result := 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}_is1';
+end;
+
+procedure DetectExistingInstallation();
+var
+  CurrentVersion, PreviousVersion: Int64;
+begin
+  ExistingFound := RegKeyExists(HKLM, UninstallKeyPath());
+  InstalledVer := '';
+  InstalledDir := '';
+  UninstallCmd := '';
+  CanUpdate := False;
+
+  if ExistingFound then
+  begin
+    RegQueryStringValue(HKLM, UninstallKeyPath(), 'DisplayVersion', InstalledVer);
+    RegQueryStringValue(HKLM, UninstallKeyPath(), 'InstallLocation', InstalledDir);
+    RegQueryStringValue(HKLM, UninstallKeyPath(), 'UninstallString', UninstallCmd);
+
+    if (InstalledVer <> '') and
+       StrToVersion('{#MyAppNumericVersion}', CurrentVersion) and
+       StrToVersion(InstalledVer, PreviousVersion) then
+      CanUpdate := CurrentVersion > PreviousVersion
+    else
+      CanUpdate := InstalledVer <> '{#MyAppVersion}';
+  end;
+end;
+
+procedure InitializeWizard();
+var
+  TopY: Integer;
+begin
+  DetectExistingInstallation();
+  AutoUpdateMode := ExpandConstant('{param:PVUPDATE|0}') = '1';
+
+  MaintPage := CreateCustomPage(
+    wpWelcome,
+    'Mevcut Kurulum Algılandı — İşlem Seçin',
+    'PyVoyager zaten kurulu. Nasıl devam etmek istersiniz?'
+  );
+
+  MaintInfoLbl := TNewStaticText.Create(MaintPage);
+  MaintInfoLbl.Parent := MaintPage.Surface;
+  MaintInfoLbl.Left := 0;
+  MaintInfoLbl.Top := 0;
+  MaintInfoLbl.Width := MaintPage.SurfaceWidth;
+  MaintInfoLbl.Height := ScaleY(48);
+  MaintInfoLbl.WordWrap := True;
+  MaintInfoLbl.Caption :=
+    'Kurulu sürüm: ' + InstalledVer + #13#10 +
+    'Paket sürümü: {#MyAppVersion}' + #13#10 +
+    'Kurulum klasörü: ' + InstalledDir;
+
+  TopY := ScaleY(62);
+  RadioUpdate := TNewRadioButton.Create(MaintPage);
+  RadioUpdate.Parent := MaintPage.Surface;
+  RadioUpdate.Left := 0;
+  RadioUpdate.Top := TopY;
+  RadioUpdate.Width := MaintPage.SurfaceWidth;
+  RadioUpdate.Enabled := CanUpdate;
+  RadioUpdate.Checked := CanUpdate;
+  if CanUpdate then
+    RadioUpdate.Caption := '1) Güncelle — PyVoyager''ı {#MyAppVersion} sürümüne yükselt (Önerilen)'
+  else
+    RadioUpdate.Caption := '1) Güncelle — Daha yeni sürüm bulunmuyor';
+
+  RadioRepair := TNewRadioButton.Create(MaintPage);
+  RadioRepair.Parent := MaintPage.Surface;
+  RadioRepair.Left := 0;
+  RadioRepair.Top := TopY + ScaleY(36);
+  RadioRepair.Width := MaintPage.SurfaceWidth;
+  RadioRepair.Caption := '2) Onar — Uygulama ve DLL dosyalarını yeniden yükle';
+  RadioRepair.Checked := not CanUpdate;
+
+  RadioUninstall := TNewRadioButton.Create(MaintPage);
+  RadioUninstall.Parent := MaintPage.Surface;
+  RadioUninstall.Left := 0;
+  RadioUninstall.Top := TopY + ScaleY(72);
+  RadioUninstall.Width := MaintPage.SurfaceWidth;
+  RadioUninstall.Caption := '3) Kaldır — PyVoyager''ı bilgisayardan kaldır';
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if (PageID = MaintPage.ID) and not ExistingFound then
+    Result := True;
+
+  if (PageID = MaintPage.ID) and AutoUpdateMode and ExistingFound and CanUpdate then
+    Result := True;
+
+  if ExistingFound and (RadioUpdate.Checked or RadioRepair.Checked) then
+  begin
+    if (PageID = wpWelcome) or
+       (PageID = wpLicense) or
+       (PageID = wpInfoBefore) or
+       (PageID = wpUserInfo) or
+       (PageID = wpSelectDir) or
+       (PageID = wpSelectComponents) or
+       (PageID = wpSelectProgramGroup) or
+       (PageID = wpSelectTasks) or
+       (PageID = wpReady) then
+      Result := True;
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  ExePath: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if (CurPageID = MaintPage.ID) and ExistingFound and RadioUninstall.Checked then
+  begin
+    if (UninstallCmd <> '') and
+       Exec(RemoveQuotes(UninstallCmd), '', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+    begin
+      WizardForm.Close;
+      Result := False;
+      Exit;
+    end;
+    ExePath := UninstallCmd;
+    MsgBox('PyVoyager kaldırma aracı başlatılamadı: ' + ExePath, mbError, MB_OK);
+    Result := False;
+  end;
+end;

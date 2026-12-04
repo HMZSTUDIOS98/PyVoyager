@@ -370,7 +370,7 @@ class PyVoyager(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        started, _ = QProcess.startDetached(installer_path, [])
+        started, _ = QProcess.startDetached(installer_path, ["/PVUPDATE=1"])
         if not started:
             QMessageBox.warning(self, "Kurulum başlatılamadı", "İndirilen setup dosyası çalıştırılamadı.")
             return
