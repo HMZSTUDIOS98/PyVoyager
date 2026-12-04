@@ -1,7 +1,7 @@
 #define MyAppName "PyVoyager"
 #define MyAppVersion "0.1.0"
 #define MyAppNumericVersion "0.1.0.0"
-#define MyAppPublisher "PyVoyager"
+#define MyAppPublisher "HMZSTUDIOS98"
 #define MyAppExeName "PyVoyager.exe"
 #define MyAppId "{{C9D53D08-5171-4E9F-88AC-9309A8C5931E}"
 #ifndef MyAppSourceDir
@@ -17,6 +17,10 @@ VersionInfoVersion={#MyAppNumericVersion}
 VersionInfoProductVersion={#MyAppNumericVersion}
 VersionInfoDescription=PyVoyager Web Browser Installer
 AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://github.com/HMZSTUDIOS98
+AppSupportURL=https://github.com/HMZSTUDIOS98/PyVoyager/issues
+AppUpdatesURL=https://github.com/HMZSTUDIOS98/PyVoyager/releases
+VersionInfoCompany={#MyAppPublisher}
 DefaultDirName={autopf}\PyVoyager
 UsePreviousAppDir=yes
 DefaultGroupName={#MyAppName}
