@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="40" y1="30" x2="1160" y2="240" gradientUnits="userSpaceOnUse"><stop stop-color="#102B46"/><stop offset="1" stop-color="#1D5F91"/></linearGradient>
+    <linearGradient id="blue" x1="760" y1="66" x2="1000" y2="216" gradientUnits="userSpaceOnUse"><stop stop-color="#64B5F6"/><stop offset="1" stop-color="#1976D2"/></linearGradient>
+    <linearGradient id="gold" x1="855" y1="108" x2="1090" y2="232" gradientUnits="userSpaceOnUse"><stop stop-color="#FFE082"/><stop offset="1" stop-color="#FFB300"/></linearGradient>
+  </defs>
+  <rect width="1200" height="260" rx="28" fill="url(#bg)"/>
+  <circle cx="1040" cy="34" r="170" fill="#FFFFFF" fill-opacity=".035"/><circle cx="1100" cy="250" r="110" fill="#77C4F8" fill-opacity=".08"/>
+  <g opacity=".22" stroke="#CBE7FA" stroke-width="2"><path d="M58 202h340M58 218h230M58 234h285"/><circle cx="94" cy="70" r="18"/><circle cx="145" cy="70" r="18"/><circle cx="196" cy="70" r="18"/></g>
+  <g transform="translate(645 35)"><rect x="0" y="0" width="438" height="190" rx="24" fill="#081B2C" fill-opacity=".35" stroke="#B8DDF5" stroke-opacity=".55" stroke-width="3"/><path d="M3 24a21 21 0 0 1 21-21h390a21 21 0 0 1 21 21v35H3V24Z" fill="#63A9DD" fill-opacity=".42"/><circle cx="30" cy="31" r="7" fill="#D8EEFC"/><circle cx="55" cy="31" r="7" fill="#D8EEFC" fill-opacity=".75"/><circle cx="80" cy="31" r="7" fill="#D8EEFC" fill-opacity=".5"/><rect x="25" y="83" width="150" height="14" rx="7" fill="#C9E7F9" fill-opacity=".68"/><rect x="25" y="111" width="96" height="9" rx="4.5" fill="#C9E7F9" fill-opacity=".3"/><rect x="25" y="132" width="124" height="9" rx="4.5" fill="#C9E7F9" fill-opacity=".3"/>
+    <path d="M278 72c-35 0-52 17-52 43v8h54v-10c0-8 4-12 12-12h18c8 0 12 4 12 12v14h-67c-20 0-31 12-31 30s11 30 31 30h46c38 0 59-21 59-59V111c0-25-15-39-42-39h-40Z" fill="url(#blue)"/>
+    <path d="M338 119h-41v13c0 8-4 12-12 12h-18c-8 0-12-4-12-12v-14h67c20 0 31-12 31-30s-11-30-31-30h-47c-38 0-59 21-59 59v27c0 25 15 39 42 39h40c35 0 52-17 52-43v-21Z" fill="url(#gold)"/>
+  </g>
+  <path d="M560 70v120M520 110h80" stroke="#B7DDF7" stroke-opacity=".18" stroke-width="2"/>
+</svg>

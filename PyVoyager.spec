@@ -1,0 +1,49 @@
+# -*- mode: python ; coding: utf-8 -*-
+
+from pathlib import Path
+
+
+project_dir = Path(SPECPATH)
+
+a = Analysis(
+    [str(project_dir / "pyvoyager" / "__main__.py")],
+    pathex=[str(project_dir)],
+    binaries=[],
+    datas=[(str(project_dir / "pyvoyager" / "assets"), "pyvoyager/assets")],
+    hiddenimports=[],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+    optimize=0,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="PyVoyager",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    contents_directory=".",
+    icon=str(project_dir / "pyvoyager" / "assets" / "brand" / "PyVoyager-Logo.ico"),
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    name="PyVoyager",
+)

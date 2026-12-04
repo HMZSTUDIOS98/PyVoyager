@@ -1,0 +1,55 @@
+import os
+import sys
+
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication
+
+if __package__ in (None, ""):
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, project_root)
+    from pyvoyager.core import runtime
+    from pyvoyager.ui.window import PyVoyager
+else:
+    from .core import runtime
+    from .ui.window import PyVoyager
+
+
+def _install_qt_message_filter():
+    """Suppress noisy Qt/Chromium/JS console messages that clutter stderr."""
+    import ctypes
+    from PyQt6.QtCore import QtMsgType, qInstallMessageHandler
+
+    # Messages that are harmless and can be silently dropped
+    _IGNORED_SUBSTRINGS = (
+        "Unrecognized feature:",          # web-share, etc. — Permissions Policy noise
+        "Failed to create WebGPU",        # WebGPU not supported in QtWebEngine
+        "was preloaded using link preload but not used",  # YouTube preload hints
+        "Invalid total_dict_size",        # Chromium SQLite compression dict bug
+        "generate_204",                   # YouTube 204 preload probes
+        "NetworkServiceInProcess",        # Internal Chromium process log
+        "DevTools listening",             # Already printed by configure_remote_debugging
+    )
+
+    def _handler(msg_type, context, message):
+        if msg_type in (QtMsgType.QtDebugMsg, QtMsgType.QtInfoMsg):
+            return  # always suppress debug/info
+        if any(s in message for s in _IGNORED_SUBSTRINGS):
+            return
+        # Pass through warnings, critical, and fatal
+        print(message, file=sys.stderr)
+
+    qInstallMessageHandler(_handler)
+
+
+def main():
+    _install_qt_message_filter()
+    runtime.REMOTE_DEBUGGING_PORT = runtime.configure_remote_debugging()
+    app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(runtime.APP_ICON_PATH))
+    window = PyVoyager()
+    window.show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
