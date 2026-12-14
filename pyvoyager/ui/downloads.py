@@ -1,20 +1,22 @@
 import os
 import time
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QSize, QTimer, Qt
+from PyQt6.QtGui import QMovie
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
-    QStyle,
     QVBoxLayout,
     QWidget,
 )
+
+from .icons import icon as voyager_icon
 from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest
 
-from ..core.runtime import THEME_COLORS
+from ..core.runtime import APP_ASSETS_DIR, THEME_COLORS
 
 
 class DownloadItem(QWidget):
@@ -22,6 +24,7 @@ class DownloadItem(QWidget):
         super().__init__()
         self.download = download
         self.panel = parent_panel
+        self.theme = parent_panel.theme
         self.start_time = time.time()
         self.last_bytes_received = 0
 
@@ -32,13 +35,12 @@ class DownloadItem(QWidget):
         self.progress.setValue(0)
         self.info = QLabel("0 KB / 0 KB")
         self.pause_button = QPushButton()
-        self.pause_button.setIcon(
-            self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPause)
-        )
+        self.pause_button.setIcon(voyager_icon("pause", self.theme))
         self.pause_button.setToolTip("Duraklat")
         self.pause_button.setAccessibleName("Duraklat")
         self.pause_button.clicked.connect(self.toggle_pause_resume)
         self.remove_button = QPushButton("Kaldır")
+        self.remove_button.setIcon(voyager_icon("close", self.theme))
         self.remove_button.clicked.connect(lambda: self.panel.remove_download(self))
 
         layout.addWidget(self.label)
@@ -88,16 +90,12 @@ class DownloadItem(QWidget):
             return
         if self.paused:
             self.download.resume()
-            self.pause_button.setIcon(
-                self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPause)
-            )
+            self.pause_button.setIcon(voyager_icon("pause", self.theme))
             self.pause_button.setToolTip("Duraklat")
             self.pause_button.setAccessibleName("Duraklat")
         else:
             self.download.pause()
-            self.pause_button.setIcon(
-                self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay)
-            )
+            self.pause_button.setIcon(voyager_icon("play", self.theme))
             self.pause_button.setToolTip("Sürdür")
             self.pause_button.setAccessibleName("Sürdür")
         self.paused = not self.paused
@@ -130,26 +128,48 @@ class DownloadItem(QWidget):
 class DownloadsBar(QFrame):
     def __init__(self):
         super().__init__()
+        self.downloads = []
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.set_theme("dark")
-        self.setFixedHeight(100)
+        self.setFixedHeight(112)
 
-        self.layout = QVBoxLayout(self)
+        panel_layout = QHBoxLayout(self)
+        panel_layout.setContentsMargins(8, 5, 8, 5)
+        panel_layout.setSpacing(10)
+        self.downloads_container = QWidget(self)
+        self.layout = QVBoxLayout(self.downloads_container)
         self.layout.setContentsMargins(5, 5, 5, 5)
         self.layout.setSpacing(5)
+        panel_layout.addWidget(self.downloads_container, 1)
 
-        self.downloads = []
+        self.leafy_label = QLabel(self)
+        self.leafy_label.setObjectName("downloadLeafy")
+        self.leafy_label.setAccessibleName("İndirme yardımcısı Leafy")
+        self.leafy_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.leafy_label.setFixedSize(84, 84)
+        self.leafy_movie = QMovie(os.path.join(APP_ASSETS_DIR, "Leafy.gif"), parent=self)
+        self.leafy_movie.setScaledSize(QSize(80, 80))
+        self.leafy_label.setMovie(self.leafy_movie)
+        self.leafy_movie.start()
+        panel_layout.addWidget(self.leafy_label, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
         self.hide()
 
     def set_theme(self, theme):
+        self.theme = theme
         colors = THEME_COLORS.get(theme, THEME_COLORS["dark"])
         self.setStyleSheet(
             "QFrame { background: %(window)s; border-top: 1px solid %(border)s; color: %(text)s; }"
             " QLabel { color: %(text)s; }"
+            " QLabel#downloadLeafy { background: %(surface)s; border-radius: 10px; }"
             " QPushButton { background: %(raised)s; color: %(text)s; border: 1px solid %(border)s; padding: 3px 8px; }"
             " QProgressBar { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; }"
             " QProgressBar::chunk { background: %(accent)s; }" % colors
         )
+        for item in self.downloads:
+            item.theme = theme
+            item.pause_button.setIcon(voyager_icon("play" if item.paused else "pause", theme))
+            item.remove_button.setIcon(voyager_icon("close", theme))
 
     def add_download(self, download):
         item = DownloadItem(download, self)

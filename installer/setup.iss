@@ -1,6 +1,6 @@
 #define MyAppName "PyVoyager"
-#define MyAppVersion "0.1.1"
-#define MyAppNumericVersion "0.1.1.0"
+#define MyAppVersion "0.2.0"
+#define MyAppNumericVersion "0.2.0.0"
 #define MyAppPublisher "HMZSTUDIOS98"
 #define MyAppExeName "PyVoyager.exe"
 #define MyAppId "{{C9D53D08-5171-4E9F-88AC-9309A8C5931E}"
@@ -46,7 +46,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 turkish.WelcomeLabel1=PyVoyager Kurulum Sihirbazına Hoş Geldiniz
-turkish.WelcomeLabel2=Bu sihirbaz PyVoyager'ı bilgisayarınıza kurar veya mevcut kurulumu günceller ve onarır.%n%nDevam etmek için İleri'ye tıklayın.
+english.WelcomeLabel2=This wizard installs, updates, or repairs PyVoyager. If Cloudflare WARP is not installed, Setup will download and install the latest stable version from Cloudflare.%n%nClick Next to continue.
+turkish.WelcomeLabel2=Bu sihirbaz PyVoyager'ı bilgisayarınıza kurar, günceller veya onarır. Cloudflare WARP yüklü değilse en son kararlı sürümü Cloudflare'dan indirip kurar.%n%nDevam etmek için İleri'ye tıklayın.
 turkish.FinishedHeadingLabel=PyVoyager kurulumu tamamlandı
 turkish.FinishedLabel=PyVoyager kullanıma hazır.
 
@@ -84,6 +85,7 @@ var
   InstalledVer: String;
   InstalledDir: String;
   UninstallCmd: String;
+  WarpDownloadPage: TDownloadWizardPage;
 
 function UninstallKeyPath(): String;
 begin
@@ -121,6 +123,11 @@ var
 begin
   DetectExistingInstallation();
   AutoUpdateMode := ExpandConstant('{param:PVUPDATE|0}') = '1';
+  WarpDownloadPage := CreateDownloadPage(
+    'Cloudflare WARP',
+    'WARP bulunamadı. Cloudflare''dan en son kararlı sürüm indiriliyor.',
+    nil
+  );
 
   MaintPage := CreateCustomPage(
     wpWelcome,
@@ -167,6 +174,69 @@ begin
   RadioUninstall.Top := TopY + ScaleY(72);
   RadioUninstall.Width := MaintPage.SurfaceWidth;
   RadioUninstall.Caption := '3) Kaldır — PyVoyager''ı bilgisayardan kaldır';
+end;
+
+function WarpInstalled(): Boolean;
+begin
+  Result :=
+    FileExists(ExpandConstant('{autopf}\Cloudflare\Cloudflare WARP\Cloudflare WARP.exe')) or
+    FileExists(ExpandConstant('{autopf32}\Cloudflare\Cloudflare WARP\Cloudflare WARP.exe')) or
+    FileExists(ExpandConstant('{autopf}\Cloudflare\Cloudflare WARP\Cloudflare One Client.exe')) or
+    FileExists(ExpandConstant('{autopf32}\Cloudflare\Cloudflare WARP\Cloudflare One Client.exe'));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  WarpMsi, ErrorMessage: String;
+  ResultCode: Integer;
+begin
+  Result := '';
+  if WarpInstalled() then
+    Exit;
+
+  WarpMsi := ExpandConstant('{tmp}\Cloudflare_WARP_latest.msi');
+  try
+    WarpDownloadPage.Clear;
+    WarpDownloadPage.Add(
+      'https://downloads.cloudflareclient.com/v1/download/windows/ga',
+      'Cloudflare_WARP_latest.msi',
+      ''
+    );
+    WarpDownloadPage.Show;
+    try
+      WarpDownloadPage.Download;
+    finally
+      WarpDownloadPage.Hide;
+    end;
+  except
+    Result := 'Cloudflare WARP indirilemedi. İnternet bağlantınızı kontrol edip kurulumu yeniden deneyin.';
+    Exit;
+  end;
+
+  if not FileExists(WarpMsi) then
+  begin
+    Result := 'Cloudflare WARP kurulum dosyası indirilmedi.';
+    Exit;
+  end;
+
+  if not Exec(
+    ExpandConstant('{sys}\msiexec.exe'),
+    '/i "' + WarpMsi + '" /qn /norestart',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode
+  ) then
+  begin
+    Result := 'Cloudflare WARP kurulum aracı başlatılamadı.';
+    Exit;
+  end;
+
+  if (ResultCode <> 0) and (ResultCode <> 3010) then
+  begin
+    ErrorMessage := 'Cloudflare WARP kurulumu başarısız oldu. MSI hata kodu: ' + IntToStr(ResultCode);
+    Result := ErrorMessage;
+  end;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;

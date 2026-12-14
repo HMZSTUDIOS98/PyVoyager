@@ -8,15 +8,12 @@ if __package__ in (None, ""):
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sys.path.insert(0, project_root)
     from pyvoyager.core import runtime
-    from pyvoyager.ui.window import PyVoyager
 else:
     from .core import runtime
-    from .ui.window import PyVoyager
 
 
 def _install_qt_message_filter():
     """Suppress noisy Qt/Chromium/JS console messages that clutter stderr."""
-    import ctypes
     from PyQt6.QtCore import QtMsgType, qInstallMessageHandler
 
     # Messages that are harmless and can be silently dropped
@@ -27,7 +24,6 @@ def _install_qt_message_filter():
         "Invalid total_dict_size",        # Chromium SQLite compression dict bug
         "generate_204",                   # YouTube 204 preload probes
         "NetworkServiceInProcess",        # Internal Chromium process log
-        "DevTools listening",             # Already printed by configure_remote_debugging
     )
 
     def _handler(msg_type, context, message):
@@ -43,7 +39,13 @@ def _install_qt_message_filter():
 
 def main():
     _install_qt_message_filter()
+    # Chromium flags must exist before WebEngine loads.
     runtime.REMOTE_DEBUGGING_PORT = runtime.configure_remote_debugging()
+    if __package__ in (None, ""):
+        from pyvoyager.ui.window import PyVoyager
+    else:
+        from .ui.window import PyVoyager
+
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(runtime.APP_ICON_PATH))
     window = PyVoyager()

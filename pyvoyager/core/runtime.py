@@ -7,7 +7,7 @@ from http.client import HTTPConnection
 import websocket
 from PyQt6.QtCore import QThread
 
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.2.0"
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_ASSETS_DIR = os.path.join(APP_ROOT, "assets")
 APP_ICON_PATH = os.path.join(APP_ASSETS_DIR, "brand", "PyVoyager-Logo.ico")
@@ -73,8 +73,8 @@ def configure_remote_debugging():
     ])
 
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
-        f"{chromium_flags} --remote-allow-origins={CDP_ALLOWED_ORIGIN} {extra_flags}".strip()
-    )
+        f"{chromium_flags} --remote-allow-origins={CDP_ALLOWED_ORIGIN} {extra_flags}"
+    ).strip()
     return port
 
 

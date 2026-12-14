@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import runtime
+from ..ui.icons import icon as voyager_icon
 
 logger = logging.getLogger(__name__)
 
@@ -241,10 +242,12 @@ class ExtensionsDialog(QDialog):
         header_layout.addStretch()
 
         store_btn = QPushButton("Chrome Web Mağazası'nı Aç")
+        store_btn.setIcon(voyager_icon("extensions", getattr(self.main_window, "theme", "dark"), accent=True))
         store_btn.clicked.connect(self.open_chrome_webstore)
         header_layout.addWidget(store_btn)
 
         unpacked_btn = QPushButton("Paketlenmemiş Eklenti Yükle")
+        unpacked_btn.setIcon(voyager_icon("new_tab", getattr(self.main_window, "theme", "dark")))
         unpacked_btn.clicked.connect(self.load_unpacked_extension)
         header_layout.addWidget(unpacked_btn)
 
@@ -260,6 +263,7 @@ class ExtensionsDialog(QDialog):
         install_box.addWidget(self.url_input)
 
         install_btn = QPushButton("Kur")
+        install_btn.setIcon(voyager_icon("new_tab", getattr(self.main_window, "theme", "dark"), accent=True))
         install_btn.setObjectName("primary")
         install_btn.clicked.connect(self.install_from_input)
         install_box.addWidget(install_btn)
@@ -352,6 +356,7 @@ class ExtensionsDialog(QDialog):
         # Toggle Enabled button
         is_enabled = ext.get("enabled", True)
         toggle_btn = QPushButton("Etkin" if is_enabled else "Devre Dışı")
+        toggle_btn.setIcon(voyager_icon("shield", getattr(self.main_window, "theme", "dark")))
         if is_enabled:
             toggle_btn.setStyleSheet("background: #1B5E20; color: white;")
         else:
@@ -361,6 +366,7 @@ class ExtensionsDialog(QDialog):
 
         # Remove button
         remove_btn = QPushButton("Kaldır")
+        remove_btn.setIcon(voyager_icon("close", getattr(self.main_window, "theme", "dark")))
         remove_btn.setStyleSheet("background: #B71C1C; color: white;")
         remove_btn.clicked.connect(lambda _, eid=ext_id: self.remove_extension(eid))
         layout.addWidget(remove_btn)

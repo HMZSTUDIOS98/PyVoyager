@@ -10,8 +10,6 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QSplitter,
     QStatusBar,
-    QStyle,
-    QTabWidget,
     QToolBar,
     QLineEdit,
     QMenu,
@@ -30,10 +28,12 @@ from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEngineProfile, 
 
 from ..core import runtime
 from ..core.updates import UpdateController
+from ..core.warp import launch_warp
+from .icons import icon as voyager_icon
 from ..extensions import ExtensionManager, ExtensionsDialog
 from .downloads import DownloadsBar
-from .settings_dialog import AnimatedCharacter, SettingsDialog
-from .tabs import BrowserTab
+from .settings_dialog import SettingsDialog
+from .tabs import BrowserTab, VoyagerTabWidget
 
 
 class PyVoyager(QMainWindow):
@@ -77,7 +77,18 @@ class PyVoyager(QMainWindow):
         self._color_scheme_timer.setSingleShot(True)
         self._color_scheme_timer.timeout.connect(self.sync_page_color_scheme)
 
-        self.web_profile = QWebEngineProfile(self) if incognito else QWebEngineProfile("PyVoyager", self)
+        # WebEngine profiles must outlive every page that uses them. The profile
+        # is created before the tab widgets, so making it a window child can
+        # destroy it first during QObject child teardown and emit:
+        # "Release of profile requested but WebEnginePage still not deleted".
+        # Keep profiles alive for the QApplication lifetime instead; this also
+        # safely covers private windows that may be closed independently.
+        app = QApplication.instance()
+        self.web_profile = (
+            QWebEngineProfile(app)
+            if incognito
+            else QWebEngineProfile("PyVoyager", app)
+        )
         self.web_profile.setHttpCacheType(
             QWebEngineProfile.HttpCacheType.MemoryHttpCache if incognito
             else QWebEngineProfile.HttpCacheType.DiskHttpCache
@@ -130,12 +141,21 @@ class PyVoyager(QMainWindow):
                     pass
         self.web_profile.downloadRequested.connect(self.handle_download)
 
-        self.tabs = QTabWidget()
+        self.tabs = VoyagerTabWidget()
+        self.tabs.setObjectName("browserTabs")
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self.update_current_tab)
         self.tabs.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabs.tabBar().customContextMenuRequested.connect(self.show_tab_context_menu)
+        self.new_tab_corner_button = QToolButton(self.tabs)
+        self.new_tab_corner_button.setObjectName("newTabCornerButton")
+        self.new_tab_corner_button.setToolTip("Yeni sekme")
+        self.new_tab_corner_button.setAccessibleName("Yeni sekme")
+        self.new_tab_corner_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.new_tab_corner_button.setAutoRaise(True)
+        self.new_tab_corner_button.clicked.connect(lambda: self.add_new_tab())
+        self.tabs.setCornerWidget(self.new_tab_corner_button, Qt.Corner.TopRightCorner)
 
         self.downloads_panel = DownloadsBar()
         self.splitter = QSplitter(Qt.Orientation.Vertical)
@@ -172,7 +192,6 @@ class PyVoyager(QMainWindow):
         self.setCentralWidget(central_widget)
 
         self.toolbar = QToolBar()
-        self.addToolBar(self.toolbar)
         self.url_bar = QLineEdit()
         self.url_bar.returnPressed.connect(self.navigate_to_url)
 
@@ -211,66 +230,56 @@ class PyVoyager(QMainWindow):
     def init_ui(self):
         self.toolbar.setMovable(False)
         self.toolbar.setFloatable(False)
+        self.toolbar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.toolbar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.toolbar.customContextMenuRequested.connect(self.show_toolbar_context_menu)
         self.toolbar.setIconSize(QSize(18, 18))
         self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        actions = (
-            (QStyle.StandardPixmap.SP_ArrowBack, "Geri", self.go_back),
-            (QStyle.StandardPixmap.SP_ArrowForward, "İleri", self.go_forward),
-            (QStyle.StandardPixmap.SP_BrowserReload, "Yenile", self.refresh_page),
-            (QStyle.StandardPixmap.SP_DirHomeIcon, "Ana sayfa", self.navigate_home),
-        )
-        for icon, text, callback in actions:
-            action = QAction(self.style().standardIcon(icon), text, self)
-            action.setToolTip(text)
+        self._icon_actions = {}
+        self._toolbar_actions = {}
+
+        def add_toolbar_action(key, label, callback):
+            action = QAction(label, self)
+            action.setToolTip(label)
             action.triggered.connect(callback)
+            self._icon_actions[key] = action
+            self._toolbar_actions[key] = action
+            action.setVisible(self.settings.value(f"toolbar/{key}", True, type=bool))
             self.toolbar.addAction(action)
+            return action
 
-        new_tab_action = QAction(
-            self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogNewFolder),
-            "Yeni sekme",
-            self,
-        )
-        new_tab_action.setToolTip("Yeni sekme")
-        new_tab_action.triggered.connect(self.add_new_tab)
-        self.toolbar.addAction(new_tab_action)
-
+        add_toolbar_action("back", "Geri", self.go_back)
+        add_toolbar_action("forward", "İleri", self.go_forward)
+        add_toolbar_action("reload", "Yenile", self.refresh_page)
+        add_toolbar_action("home", "Ana sayfa", self.navigate_home)
         self.url_bar.setObjectName("addressBar")
         self.url_bar.setPlaceholderText("Ara veya web adresi gir")
         self.url_bar.setMinimumWidth(320)
         self.url_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.toolbar.addWidget(self.url_bar)
+        self._address_action = self.toolbar.addWidget(self.url_bar)
 
-        bookmark_action = QAction(
-            self.style().standardIcon(QStyle.StandardPixmap.SP_DialogSaveButton),
-            "Yer imlerine ekle",
-            self,
+        add_toolbar_action(
+            "bookmark", "Yer imlerine ekle",
+            lambda: self.save_library_entry("bookmarks"),
         )
-        bookmark_action.setToolTip("Yer imlerine ekle")
-        bookmark_action.triggered.connect(lambda: self.save_library_entry("bookmarks"))
-        self.toolbar.addAction(bookmark_action)
-
-        downloads_action = QAction(
-            self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton),
-            "İndirilenler",
-            self,
-        )
-        downloads_action.setToolTip("İndirilenler")
-        downloads_action.triggered.connect(self.toggle_downloads_panel)
-        self.toolbar.addAction(downloads_action)
+        add_toolbar_action("downloads", "İndirilenler", self.toggle_downloads_panel)
+        add_toolbar_action("extensions", "Eklentiler", self.open_extensions)
+        add_toolbar_action("vpn", "Cloudflare WARP'ı aç", self.open_warp)
 
         self.private_action = QAction("Gizli pencere", self)
         self.private_action.triggered.connect(self.open_private_window)
         self.bookmarks_menu = QMenu("Yer İmleri", self)
         self.history_menu = QMenu("Geçmiş", self)
         self.reading_menu = QMenu("Okuma Listesi", self)
+        self.bookmarks_menu.setIcon(voyager_icon("bookmark", self.theme))
+        self.history_menu.setIcon(voyager_icon("history", self.theme))
+        self.reading_menu.setIcon(voyager_icon("reading", self.theme))
         self.library_menu = QMenu("Kitaplık", self)
+        self.library_menu.setIcon(voyager_icon("library", self.theme))
         self.library_menu.addMenu(self.bookmarks_menu)
         self.library_menu.addMenu(self.history_menu)
         self.library_menu.addMenu(self.reading_menu)
         self.refresh_library_menus()
-        self.bookmarks_menu.addSeparator()
-        self.bookmarks_menu.addAction("Yer imlerini dışa aktar…", self.export_bookmarks)
-        self.bookmarks_menu.addAction("Yer imlerini içe aktar…", self.import_bookmarks)
         self.reopen_tab_action = QAction("Son kapatılan sekmeyi aç", self)
         self.reopen_tab_action.triggered.connect(self.reopen_last_tab)
         self.reopen_tab_action.setEnabled(False)
@@ -284,29 +293,187 @@ class PyVoyager(QMainWindow):
         self.pin_tab_action.triggered.connect(self.toggle_pin_tab)
         screenshot_action = QAction("Ekran görüntüsü", self)
         screenshot_action.triggered.connect(self.capture_screenshot)
+        self._icon_actions["screenshot"] = screenshot_action
         settings_action = QAction("Ayarlar", self)
         settings_action.triggered.connect(self.open_settings)
-        extensions_action = QAction("Eklentiler", self)
-        extensions_action.triggered.connect(self.open_extensions)
+        self._icon_actions["settings"] = settings_action
 
-        self.more_menu = QMenu("Diğer araçlar", self)
-        self.more_menu.addAction(self.library_menu.menuAction())
-        search_tabs_action = QAction("Sekmelerde ara…", self)
-        search_tabs_action.triggered.connect(self.prompt_tab_search)
-        self.more_menu.addAction(search_tabs_action)
-        self.more_menu.addAction(self.reopen_tab_action)
+        self.more_menu = QMenu("PyVoyager menüsü", self)
+        new_tab_action = QAction("Yeni sekme", self)
+        new_tab_action.setShortcut("Ctrl+T")
+        new_tab_action.triggered.connect(self.add_new_tab)
+        self._icon_actions["new_tab_menu"] = new_tab_action
+        self.more_menu.addAction(new_tab_action)
         self.more_menu.addAction(self.private_action)
         self.more_menu.addSeparator()
+        self.more_menu.addAction(self.library_menu.menuAction())
+        self.more_menu.addAction(self.reopen_tab_action)
+        search_tabs_action = QAction("Sekmelerde ara…", self)
+        search_tabs_action.triggered.connect(self.prompt_tab_search)
+        self._icon_actions["search"] = search_tabs_action
+        self.more_menu.addAction(search_tabs_action)
+        self.more_menu.addSeparator()
+        downloads_menu_action = self._toolbar_actions["downloads"]
+        extensions_menu_action = self._toolbar_actions["extensions"]
+        self.more_menu.addAction(downloads_menu_action)
+        self.more_menu.addAction(extensions_menu_action)
+        self.more_menu.addAction(self._toolbar_actions["vpn"])
+        self.more_menu.addSeparator()
         self.more_menu.addAction(screenshot_action)
-        self.more_menu.addAction(extensions_action)
+        self.more_menu.addSeparator()
         self.more_menu.addAction(settings_action)
+        self._icon_actions["private"] = self.private_action
         more_button = QToolButton(self.toolbar)
-        more_button.setText("⋯")
+        more_button.setText("")
         more_button.setToolTip("Diğer araçlar")
         more_button.setAccessibleName("Diğer araçlar")
         more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more_button.setMenu(self.more_menu)
-        self.toolbar.addWidget(more_button)
+        more_action = self.toolbar.addWidget(more_button)
+        self._toolbar_actions["more"] = more_action
+        more_action.setVisible(self.settings.value("toolbar/more", True, type=bool))
+        self._more_button = more_button
+        self.restore_toolbar_order()
+        self.more_menu.setIcon(voyager_icon("more", self.theme, accent=True))
+        self._icon_actions["library"] = self.library_menu.menuAction()
+        self._icon_actions["reopen"] = self.reopen_tab_action
+        self._icon_actions["pin"] = self.pin_tab_action
+        self._icon_actions["audio"] = self.audio_action
+        self.tabs.set_toolbar(self.toolbar)
+
+    def show_toolbar_context_menu(self, position):
+        menu = QMenu(self)
+        clicked_action = self.toolbar.actionAt(position)
+        if clicked_action is not None:
+            clicked_key = next((
+                key for key, action in self._toolbar_actions.items()
+                if action is clicked_action
+            ), None)
+            hide_action = menu.addAction("Bu düğmeyi araç çubuğundan gizle")
+            hide_action.triggered.connect(
+                lambda _checked=False, target=clicked_action: self.set_toolbar_action_visible(target, False)
+            )
+            if clicked_key in {"back", "forward", "reload", "home"}:
+                group = ["back", "forward", "reload", "home"]
+            elif clicked_key in {"bookmark", "downloads", "extensions", "vpn", "more"}:
+                group = ["bookmark", "downloads", "extensions", "vpn", "more"]
+            else:
+                group = []
+            if group:
+                order = self.toolbar_group_order(group)
+                index = order.index(clicked_key)
+                menu.addSeparator()
+                move_left = menu.addAction("Sola taşı")
+                move_left.setEnabled(index > 0)
+                move_left.triggered.connect(
+                    lambda _checked=False, key=clicked_key, keys=group: self.move_toolbar_action(key, keys, -1)
+                )
+                move_right = menu.addAction("Sağa taşı")
+                move_right.setEnabled(index < len(order) - 1)
+                move_right.triggered.connect(
+                    lambda _checked=False, key=clicked_key, keys=group: self.move_toolbar_action(key, keys, 1)
+                )
+            menu.addSeparator()
+
+        buttons_menu = menu.addMenu("Düğmeleri göster veya gizle")
+        labels = {
+            "back": "Geri", "forward": "İleri", "reload": "Yenile",
+            "home": "Ana sayfa",
+            "bookmark": "Yer imlerine ekle", "downloads": "İndirilenler",
+            "extensions": "Eklentiler", "vpn": "Cloudflare WARP'ı aç",
+            "more": "Diğer araçlar",
+        }
+        for key, label in labels.items():
+            action = self._toolbar_actions[key]
+            option = buttons_menu.addAction(label)
+            option.setCheckable(True)
+            option.setChecked(action.isVisible())
+            option.toggled.connect(
+                lambda visible, target=action: self.set_toolbar_action_visible(target, visible)
+            )
+        reset_action = menu.addAction("Varsayılan araç çubuğunu geri yükle")
+        reset_action.triggered.connect(self.reset_toolbar_actions)
+        colors = runtime.THEME_COLORS.get(self.theme, runtime.THEME_COLORS["dark"])
+        menu.setStyleSheet(
+            "QMenu { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; }"
+            " QMenu::item:selected { background: %(raised)s; }" % colors
+        )
+        menu.exec(self.toolbar.mapToGlobal(position))
+
+    def toolbar_group_order(self, keys):
+        key_by_action = {self._toolbar_actions[key]: key for key in keys}
+        return [key_by_action[action] for action in self.toolbar.actions() if action in key_by_action]
+
+    def restore_toolbar_order(self):
+        groups = (
+            ("toolbar/order/navigation", ["back", "forward", "reload", "home"], self._address_action),
+            ("toolbar/order/page", ["bookmark", "downloads", "extensions", "vpn", "more"], None),
+        )
+        for setting, defaults, anchor in groups:
+            stored = self.settings.value(setting, [], type=list)
+            order = []
+            for key in stored:
+                if key in defaults and key not in order:
+                    order.append(key)
+            order.extend(key for key in defaults if key not in order)
+            for key in defaults:
+                self.toolbar.removeAction(self._toolbar_actions[key])
+            for key in order:
+                action = self._toolbar_actions[key]
+                if anchor is None:
+                    self.toolbar.addAction(action)
+                else:
+                    self.toolbar.insertAction(anchor, action)
+
+    def move_toolbar_action(self, key, group, direction):
+        order = self.toolbar_group_order(group)
+        current = order.index(key)
+        target = current + direction
+        if not 0 <= target < len(order):
+            return
+        order[current], order[target] = order[target], order[current]
+        setting = "toolbar/order/navigation" if group[0] == "back" else "toolbar/order/page"
+        self.settings.setValue(setting, order)
+        self.restore_toolbar_order()
+
+    def set_toolbar_action_visible(self, action, visible):
+        action.setVisible(visible)
+        for key, target in self._toolbar_actions.items():
+            if target is action:
+                self.settings.setValue(f"toolbar/{key}", visible)
+                break
+
+    def reset_toolbar_actions(self):
+        for key, action in self._toolbar_actions.items():
+            action.setVisible(True)
+            self.settings.remove(f"toolbar/{key}")
+        self.settings.remove("toolbar/order/navigation")
+        self.settings.remove("toolbar/order/page")
+        self.settings.remove("toolbar/new_tab")
+        self.restore_toolbar_order()
+
+    def refresh_toolbar_icons(self):
+        accented = {"bookmark", "downloads", "extensions", "vpn", "private", "settings"}
+        for key, action in self._icon_actions.items():
+            if key == "new_tab_menu":
+                icon_key = "new_tab"
+            else:
+                icon_key = key
+            action.setIcon(voyager_icon(icon_key, self.theme, accent=key in accented))
+        self.bookmarks_menu.setIcon(voyager_icon("bookmark", self.theme))
+        self.history_menu.setIcon(voyager_icon("history", self.theme))
+        self.reading_menu.setIcon(voyager_icon("reading", self.theme))
+        self._more_button.setIcon(voyager_icon("more", self.theme, accent=True))
+        self.refresh_library_menus()
+
+    def open_warp(self):
+        if not launch_warp():
+            QMessageBox.warning(
+                self,
+                "Cloudflare WARP bulunamadı",
+                "Cloudflare WARP kurulum klasöründe bulunamadı. PyVoyager kurulumunu "
+                "yeniden çalıştırarak WARP bileşeninin yüklenmesini sağlayın.",
+            )
 
     def open_extensions(self):
         if self.incognito:
@@ -487,6 +654,7 @@ class PyVoyager(QMainWindow):
 
     def apply_interface_theme(self):
         colors = runtime.THEME_COLORS.get(self.theme, runtime.THEME_COLORS["dark"])
+        self.refresh_toolbar_icons()
         palette = QPalette()
         palette.setColor(QPalette.ColorRole.Window, QColor(colors["window"]))
         palette.setColor(QPalette.ColorRole.WindowText, QColor(colors["text"]))
@@ -565,10 +733,30 @@ class PyVoyager(QMainWindow):
         )
         self.downloads_panel.set_theme(self.theme)
         self.tabs.setStyleSheet(
-            "QTabWidget::pane { border: 0; }"
-            " QTabBar::tab { background: %(surface)s; color: %(text)s; padding: 5px; }"
-            " QTabBar::tab:selected { background: %(raised)s; }" % colors
+            "QWidget#browserTabs { background: %(window)s; }"
+            " QWidget#browserTabs QWidget#tabHeader { background: %(window)s; }"
+            " QWidget#browserTabs QTabBar::tab {"
+            " background: %(window)s; color: %(muted)s; border: 1px solid transparent;"
+            " border-bottom: 2px solid transparent; border-top-left-radius: 8px;"
+            " border-top-right-radius: 8px; padding: 7px 12px; margin: 3px 2px 0 2px; }"
+            " QWidget#browserTabs QTabBar::tab:hover {"
+            " background: %(surface)s; color: %(text)s; }"
+            " QWidget#browserTabs QTabBar::tab:selected {"
+            " background: %(surface)s; color: %(text)s; border-color: %(border)s;"
+            " border-bottom: 2px solid %(accent)s; }"
+            " QWidget#browserTabs QTabBar::tab:!selected { margin-top: 5px; }"
+            " QWidget#browserTabs QToolButton#newTabCornerButton {"
+            " color: %(text)s; background: transparent; border: 0; border-radius: 7px;"
+            " padding: 6px; margin: 4px 6px; }"
+            " QWidget#browserTabs QToolButton#newTabCornerButton:hover {"
+            " background: %(raised)s; }"
+            " QWidget#browserTabs QToolButton#tabCloseButton {"
+            " color: %(muted)s; background: transparent; border: 0; border-radius: 6px; }"
+            " QWidget#browserTabs QToolButton#tabCloseButton:hover {"
+            " color: %(text)s; background: %(raised)s; }" % colors
         )
+        self.new_tab_corner_button.setIcon(voyager_icon("new_tab", self.theme))
+        self.new_tab_corner_button.setIconSize(QSize(16, 16))
         for index in range(self.tabs.count()):
             tab = self.tabs.widget(index)
             if hasattr(tab, "browser"):
@@ -588,7 +776,10 @@ class PyVoyager(QMainWindow):
         )
         if url:
             browser_tab.browser.setUrl(QUrl(url))
-        index = self.tabs.addTab(browser_tab, "Yeni Sekme")
+        browser_tab.display_title = "Yeni Sekme"
+        index = self.tabs.addTab(browser_tab, browser_tab.display_title)
+        self.tabs.set_pinned(index, False)
+        self.tabs.setTabToolTip(index, browser_tab.display_title)
         if not background:
             self.tabs.setCurrentIndex(index)
         browser_tab.browser.urlChanged.connect(
@@ -650,9 +841,18 @@ class PyVoyager(QMainWindow):
         current_widget = self.tabs.widget(current_index)
         if hasattr(current_widget, "pinned"):
             current_widget.pinned = not current_widget.pinned
-            title = current_widget.browser.title() or "Yeni Sekme"
-            tab_title = f"{title} (Sabit)" if current_widget.pinned else title
-            self.tabs.setTabText(current_index, tab_title)
+            title = current_widget.display_title
+            self.tabs.set_pinned(current_index, current_widget.pinned)
+            self._set_tab_title(current_widget, title)
+
+            pinned_count = sum(
+                1 for index in range(self.tabs.count())
+                if getattr(self.tabs.widget(index), "pinned", False)
+            )
+            target_index = pinned_count - 1 if current_widget.pinned else pinned_count
+            if current_index != target_index:
+                self.tabs.tabBar().moveTab(current_index, target_index)
+            self.tabs.setCurrentWidget(current_widget)
             self.pin_tab_action.setText(
                 "Sabitlemeyi kaldır" if current_widget.pinned else "Sekmeyi sabitle"
             )
@@ -690,8 +890,23 @@ class PyVoyager(QMainWindow):
         if index >= 0:
             muted = browser_tab.browser.page().isAudioMuted()
             prefix = "Sessiz: " if muted else ""
-            self.tabs.setTabText(index, prefix + (title or browser_tab.browser.url().host()))
+            self._set_tab_title(
+                browser_tab,
+                prefix + (title or browser_tab.browser.url().host() or "Yeni Sekme"),
+            )
             self.record_history(browser_tab, browser_tab.browser.url())
+
+    def _set_tab_title(self, browser_tab, title):
+        index = self.tabs.indexOf(browser_tab)
+        if index < 0:
+            return
+        browser_tab.display_title = title
+        self.tabs.setTabText(index, "" if browser_tab.pinned else title)
+        self.tabs.setTabToolTip(
+            index,
+            f"Sabit sekme — {title}" if browser_tab.pinned else title,
+        )
+        self.tabs.tabBar().updateGeometry()
 
     def open_private_window(self):
         private_window = PyVoyager(incognito=True)
@@ -717,16 +932,25 @@ class PyVoyager(QMainWindow):
         self.refresh_library_menus()
 
     def refresh_library_menus(self):
+        menu_icons = {"bookmarks": "bookmark", "history": "history", "reading": "reading"}
         for menu, key in ((self.bookmarks_menu, "bookmarks"), (self.history_menu, "history"), (self.reading_menu, "reading")):
             menu.clear()
             entries = [] if self.incognito else self.settings.value(key, [], type=list)
             for entry in entries[:40]:
                 action = menu.addAction(entry.get("title") or entry.get("url", ""))
+                action.setIcon(voyager_icon(menu_icons[key], self.theme))
                 action.setToolTip(entry.get("url", ""))
                 action.triggered.connect(lambda checked=False, target=entry.get("url", ""): self.add_new_tab(target))
             menu.addSeparator()
             action = menu.addAction("Geçerli sayfayı ekle…")
+            action.setIcon(voyager_icon(menu_icons[key], self.theme, accent=True))
             action.triggered.connect(lambda checked=False, target=key: self.save_library_entry(target))
+            if key == "bookmarks":
+                menu.addSeparator()
+                export_action = menu.addAction("Yer imlerini dışa aktar…", self.export_bookmarks)
+                export_action.setIcon(voyager_icon("downloads", self.theme))
+                import_action = menu.addAction("Yer imlerini içe aktar…", self.import_bookmarks)
+                import_action.setIcon(voyager_icon("library", self.theme))
 
     def save_library_entry(self, key):
         tab = self.tabs.currentWidget()
@@ -785,7 +1009,8 @@ class PyVoyager(QMainWindow):
         index = self.tabs.tabBar().tabAt(position)
         if index < 0:
             menu = QMenu(self)
-            menu.addAction("Yeni sekme", self.add_new_tab)
+            new_tab = menu.addAction("Yeni sekme", self.add_new_tab)
+            new_tab.setIcon(voyager_icon("new_tab", self.theme))
             if self._closed_tabs:
                 menu.addAction(self.reopen_tab_action)
             menu.exec(self.tabs.tabBar().mapToGlobal(position))
@@ -793,21 +1018,33 @@ class PyVoyager(QMainWindow):
         self.tabs.setCurrentIndex(index)
         menu = QMenu(self)
         tab = self.tabs.widget(index)
-        menu.addAction("Sekmeyi yenile", tab.browser.reload)
+        refresh_action = menu.addAction("Sekmeyi yenile", tab.browser.reload)
+        refresh_action.setIcon(voyager_icon("reload", self.theme))
         self.audio_action.setText("Sekme sesini aç" if tab.browser.page().isAudioMuted() else "Sekme sesini kapat")
+        self.audio_action.setIcon(voyager_icon(
+            "mute" if tab.browser.page().isAudioMuted() else "sound", self.theme
+        ))
         menu.addAction(self.audio_action)
+        self.pin_tab_action.setIcon(voyager_icon("pin", self.theme))
+        self.pin_tab_action.setText(
+            "Sabitlemeyi kaldır" if getattr(tab, "pinned", False) else "Sekmeyi sabitle"
+        )
         menu.addAction(self.pin_tab_action)
-        menu.addAction("Yer imlerine ekle", lambda: self.save_library_entry("bookmarks"))
-        menu.addAction("Okuma listesine ekle", lambda: self.save_library_entry("reading"))
+        bookmark_action = menu.addAction("Yer imlerine ekle", lambda: self.save_library_entry("bookmarks"))
+        bookmark_action.setIcon(voyager_icon("bookmark", self.theme))
+        reading_action = menu.addAction("Okuma listesine ekle", lambda: self.save_library_entry("reading"))
+        reading_action.setIcon(voyager_icon("reading", self.theme))
         recent_history = menu.addMenu("Son ziyaret edilenler")
         for entry in self.settings.value("history", [], type=list)[:12] if not self.incognito else []:
             action = recent_history.addAction(entry.get("title") or entry.get("url", ""))
             action.triggered.connect(lambda checked=False, target=entry.get("url", ""): self.add_new_tab(target))
         recent_history.setEnabled(recent_history.actions() != [])
         menu.addAction("Sekmelerde ara…", self.prompt_tab_search)
+        menu.actions()[-1].setIcon(voyager_icon("search", self.theme))
         menu.addAction(self.reopen_tab_action)
         menu.addSeparator()
         menu.addAction("Sekmeyi kapat", lambda: self.close_tab(index))
+        menu.actions()[-1].setIcon(voyager_icon("close", self.theme))
         menu.addAction("Diğer sekmeleri kapat", lambda: self.close_other_tabs(index))
         colors = runtime.THEME_COLORS.get(self.theme, runtime.THEME_COLORS["dark"])
         menu.setStyleSheet("QMenu { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; } QMenu::item:selected { background: %(raised)s; }" % colors)
@@ -827,7 +1064,10 @@ class PyVoyager(QMainWindow):
         index = self.tabs.indexOf(tab)
         if index >= 0:
             title = tab.browser.title() or tab.browser.url().host() or "Sekme"
-            self.tabs.setTabText(index, ("Sessiz: " if tab.browser.page().isAudioMuted() else "") + title)
+            self._set_tab_title(
+                tab,
+                ("Sessiz: " if tab.browser.page().isAudioMuted() else "") + title,
+            )
 
     def update_tab_icon(self, browser_tab, icon):
         index = self.tabs.indexOf(browser_tab)
@@ -945,8 +1185,6 @@ class PyVoyager(QMainWindow):
         download.setDownloadFileName(os.path.basename(file_path))
         download.accept()
         self.downloads_panel.add_download(download)
-        self.download_animation = AnimatedCharacter(self)
-        self.download_animation.show()
 
     def closeEvent(self, event):
         if not self.incognito:

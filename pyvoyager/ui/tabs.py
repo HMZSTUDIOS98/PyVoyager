@@ -2,9 +2,19 @@ import logging
 import os
 import re
 
-from PyQt6.QtCore import QEvent, Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, QSize, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPixmap
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QTabBar,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 from PyQt6.QtWebEngineCore import (
     QWebEngineCertificateError,
     QWebEngineNewWindowRequest,
@@ -14,6 +24,226 @@ from PyQt6.QtWebEngineCore import (
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from ..core import runtime
+
+
+class VoyagerTabBar(QTabBar):
+    """Compact pinned tabs with readable, bounded-width regular tabs."""
+
+    PINNED_TAB_DATA = "pyvoyager:pinned"
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setExpanding(False)
+        self.setUsesScrollButtons(True)
+        self.setElideMode(Qt.TextElideMode.ElideRight)
+        self.setIconSize(QSize(16, 16))
+        self.setMovable(True)
+        self.setDrawBase(False)
+
+    def tabSizeHint(self, index):
+        size = super().tabSizeHint(index)
+        if self.tabData(index) == self.PINNED_TAB_DATA:
+            return QSize(42, max(size.height(), 36))
+        return QSize(min(max(size.width(), 132), 228), max(size.height(), 36))
+
+
+class VoyagerTabWidget(QWidget):
+    """Tab strip, navigation toolbar, and page stack in browser order."""
+
+    currentChanged = pyqtSignal(int)
+    tabCloseRequested = pyqtSignal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+
+        self._header = QWidget(self)
+        self._header.setObjectName("tabHeader")
+        self._header_layout = QHBoxLayout(self._header)
+        self._header_layout.setContentsMargins(8, 2, 8, 0)
+        self._header_layout.setSpacing(4)
+        self._tab_bar = VoyagerTabBar(self._header)
+        self._header_layout.addWidget(self._tab_bar)
+        self._corner_widget = None
+        self._layout.addWidget(self._header)
+
+        self._toolbar = None
+        self._tabs_closable = False
+        self._close_buttons = {}
+        self._stack = QStackedWidget(self)
+        self._stack.setObjectName("browserPageStack")
+        self._layout.addWidget(self._stack, 1)
+
+        self._tab_bar.currentChanged.connect(self._on_current_changed)
+        self._tab_bar.tabCloseRequested.connect(self.tabCloseRequested)
+        self._tab_bar.tabMoved.connect(self._sync_stack_move)
+
+    def _on_current_changed(self, index):
+        if 0 <= index < self._stack.count():
+            self._stack.setCurrentIndex(index)
+        self.currentChanged.emit(index)
+
+    def _sync_stack_move(self, source, target):
+        if source == target or not (0 <= source < self._stack.count()):
+            return
+        current_widget = self._stack.currentWidget()
+        moved_widget = self._stack.widget(source)
+        self._stack.removeWidget(moved_widget)
+        self._stack.insertWidget(target, moved_widget)
+        if current_widget is not None:
+            self._stack.setCurrentWidget(current_widget)
+        self.currentChanged.emit(self._tab_bar.currentIndex())
+
+    def set_toolbar(self, toolbar):
+        if self._toolbar is toolbar:
+            return
+        if self._toolbar is not None:
+            self._layout.removeWidget(self._toolbar)
+            self._toolbar.setParent(None)
+        self._toolbar = toolbar
+        if toolbar is not None:
+            self._layout.insertWidget(1, toolbar)
+
+    def tabBar(self):
+        return self._tab_bar
+
+    def setCornerWidget(self, widget, corner=None):
+        del corner  # The browser's sole corner control belongs at the tab row's right edge.
+        if self._corner_widget is not None:
+            self._header_layout.removeWidget(self._corner_widget)
+        self._corner_widget = widget
+        if widget is not None:
+            widget.setParent(self._header)
+            self._header_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
+            self._header_layout.addStretch(1)
+
+    def setTabsClosable(self, closable):
+        self._tabs_closable = bool(closable)
+        self._refresh_close_buttons()
+
+    def _refresh_close_buttons(self):
+        for index in range(self.count()):
+            page = self.widget(index)
+            pinned = self._tab_bar.tabData(index) == VoyagerTabBar.PINNED_TAB_DATA
+            if not self._tabs_closable or pinned:
+                self._tab_bar.setTabButton(
+                    index, QTabBar.ButtonPosition.RightSide, None
+                )
+                continue
+            button = self._close_buttons.get(page)
+            if button is None:
+                button = QToolButton(self._tab_bar)
+                button.setObjectName("tabCloseButton")
+                button.setText("×")
+                button.setToolTip("Sekmeyi kapat")
+                button.setAccessibleName("Sekmeyi kapat")
+                button.setAutoRaise(True)
+                button.setFixedSize(18, 18)
+                button.clicked.connect(
+                    lambda _checked=False, target=page:
+                        self.tabCloseRequested.emit(self.indexOf(target))
+                )
+                self._close_buttons[page] = button
+            self._tab_bar.setTabButton(
+                index, QTabBar.ButtonPosition.RightSide, button
+            )
+
+    def addTab(self, widget, *args):
+        index = self._stack.addWidget(widget)
+        self._tab_bar.insertTab(index, *args)
+        self._refresh_close_buttons()
+        return index
+
+    def insertTab(self, index, widget, *args):
+        self._stack.insertWidget(index, widget)
+        self._tab_bar.insertTab(index, *args)
+        self._refresh_close_buttons()
+        return index
+
+    def removeTab(self, index):
+        previous_index = self._tab_bar.currentIndex()
+        previous_widget = self._stack.currentWidget()
+        self._tab_bar.blockSignals(True)
+        self._tab_bar.removeTab(index)
+        widget = self._stack.widget(index)
+        if widget is not None:
+            self._stack.removeWidget(widget)
+            button = self._close_buttons.pop(widget, None)
+            if button is not None:
+                button.deleteLater()
+        self._tab_bar.blockSignals(False)
+        current_index = self._tab_bar.currentIndex()
+        self._refresh_close_buttons()
+        if 0 <= current_index < self._stack.count():
+            self._stack.setCurrentIndex(current_index)
+        if current_index != previous_index or self._stack.currentWidget() is not previous_widget:
+            self.currentChanged.emit(current_index)
+
+    def count(self):
+        return self._stack.count()
+
+    def widget(self, index):
+        return self._stack.widget(index)
+
+    def currentWidget(self):
+        return self._stack.currentWidget()
+
+    def setCurrentWidget(self, widget):
+        index = self._stack.indexOf(widget)
+        if index >= 0:
+            self._tab_bar.setCurrentIndex(index)
+
+    def currentIndex(self):
+        return self._tab_bar.currentIndex()
+
+    def setCurrentIndex(self, index):
+        self._tab_bar.setCurrentIndex(index)
+
+    def indexOf(self, widget):
+        return self._stack.indexOf(widget)
+
+    def setTabText(self, index, text):
+        self._tab_bar.setTabText(index, text)
+
+    def tabText(self, index):
+        return self._tab_bar.tabText(index)
+
+    def setTabIcon(self, index, icon):
+        self._tab_bar.setTabIcon(index, icon)
+
+    def tabIcon(self, index):
+        return self._tab_bar.tabIcon(index)
+
+    def setTabToolTip(self, index, text):
+        self._tab_bar.setTabToolTip(index, text)
+
+    def tabToolTip(self, index):
+        return self._tab_bar.tabToolTip(index)
+
+    def setTabVisible(self, index, visible):
+        self._tab_bar.setTabVisible(index, visible)
+
+    def set_pinned(self, index, pinned):
+        bar = self.tabBar()
+        bar.setTabData(
+            index,
+            VoyagerTabBar.PINNED_TAB_DATA if pinned else None,
+        )
+
+        # Refresh close controls after pin changes; pinned tabs have no close button.
+        self.setTabsClosable(False)
+        self.setTabsClosable(True)
+        for tab_index in range(self.count()):
+            if bar.tabData(tab_index) == VoyagerTabBar.PINNED_TAB_DATA:
+                bar.setTabButton(
+                    tab_index,
+                    QTabBar.ButtonPosition.RightSide,
+                    None,
+                )
+        bar.updateGeometry()
+        bar.update()
 
 # Chrome Web Store URL pattern → extension ID (32 lowercase letters)
 _WS_PATTERN = re.compile(

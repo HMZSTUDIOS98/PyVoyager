@@ -4,19 +4,18 @@ PyVoyager is a Windows desktop web browser built with Python, PyQt6, and Qt WebE
 
 ## Download
 
-The current stable release is **0.1.1**. Download the Windows installer from the [PyVoyager 0.1.1 release page](https://github.com/HMZSTUDIOS98/PyVoyager/releases/tag/v0.1.1).
+The current stable release is **0.2.0**. Download the Windows installer from the [PyVoyager 0.2.0 release page](https://github.com/HMZSTUDIOS98/PyVoyager/releases/tag/v0.2.0).
 
-### What's new in 0.1.1
+### What's new in 0.2.0
 
-- A compact, Chrome-inspired navigation bar keeps the address field prominent and moves less-used tools into an overflow menu.
-- Appearance, tab/privacy, downloads, extensions, and update options now have separate settings sections.
-- Light and dark page preferences are synchronized across open tabs. An optional Force Dark setting can render pages dark even when a site does not provide a dark theme.
-- Session restore can be switched off, and saved browsing history can be cleared from Settings.
-- Update notices appear in a small in-app banner with release notes, install, and dismiss actions.
+- The tab strip supports pinned and reordered tabs, with a dedicated new-tab button.
+- Bookmarks can be imported and exported, and Settings and Downloads have refreshed layouts.
+- DNS follows Windows and any installed VPN or DNS app. A Cloudflare WARP shortcut opens the installed client.
+- Setup installs the latest stable Cloudflare WARP client when it is missing.
 
 See [CHANGELOG.md](CHANGELOG.md) for the complete patch notes.
 
-The installer supports first-time installation and detects an existing PyVoyager installation so you can update, repair, or remove it. Updates are checked when the browser starts and once an hour while it is open. When a newer release is found, PyVoyager can download its setup file, verify the SHA-256 digest published by GitHub, and open the installer after you confirm.
+The installer supports first-time installation and detects an existing PyVoyager installation so you can update, repair, or remove it. If Cloudflare WARP is missing, Setup downloads it from Cloudflare and installs it. Updates are checked when the browser starts and once an hour while it is open. When a newer release is found, PyVoyager can download its setup file, verify the SHA-256 digest published by GitHub, and open the installer after you confirm.
 
 ## What PyVoyager does
 

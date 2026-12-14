@@ -1,8 +1,8 @@
 import json
 import os
 
-from PyQt6.QtCore import QSize, Qt, QSettings, QTimer, QUrl
-from PyQt6.QtGui import QDesktopServices, QIcon, QMovie, QPixmap
+from PyQt6.QtCore import QSize, Qt, QSettings, QUrl
+from PyQt6.QtGui import QDesktopServices, QPixmap
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -27,27 +27,7 @@ from PyQt6.QtWidgets import (
 
 from ..core.runtime import APP_ASSETS_DIR, APP_VERSION, THEME_COLORS, default_idm_executable
 from ..core.updater import DEFAULT_GITHUB_REPOSITORY, is_newer_version
-
-
-class AnimatedCharacter(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Downloading...")
-        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.label = QLabel(self)
-        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        movie_path = os.path.join(APP_ASSETS_DIR, "Leafy.gif")
-        movie = QMovie(movie_path)
-        movie.setScaledSize(QSize(150, 150))
-        self.label.setMovie(movie)
-        movie.start()
-
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.label)
-        self.resize(160, 160)
-        QTimer.singleShot(3000, self.close)
+from .icons import icon as voyager_icon
 
 
 class SettingsDialog(QDialog):
@@ -167,16 +147,15 @@ class SettingsDialog(QDialog):
         self.pages = QStackedWidget()
 
         page_specs = (
-            ("Genel", "icons/settings.svg", "banners/settings_banner.png"),
-            ("Görünüm", "icons/appearance.svg", "banners/appearance_banner.png"),
-            ("Sekmeler ve gizlilik", None, "banners/offline_banner.png"),
-            ("İndirmeler", None, "banners/downloads_banner.png"),
-            ("Eklentiler", None, "banners/settings_banner.png"),
-            ("Güncellemeler", "icons/updates.svg", "banners/updates_banner.png"),
+            ("Genel", "settings", "banners/general_banner.png"),
+            ("Görünüm", "appearance", "banners/appearance_banner.png"),
+            ("Sekmeler ve gizlilik", "privacy", "banners/offline_banner.png"),
+            ("İndirmeler", "downloads", "banners/downloads_banner.png"),
+            ("Eklentiler", "extensions", "banners/extensions_banner.png"),
+            ("Güncellemeler", "updates", "banners/updates_banner.png"),
         )
         for title, icon_name, banner_name in page_specs:
-            icon = QIcon(os.path.join(APP_ASSETS_DIR, icon_name)) if icon_name else QIcon()
-            item = QListWidgetItem(icon, title)
+            item = QListWidgetItem(voyager_icon(icon_name, theme, accent=True), title)
             item.setSizeHint(QSize(180, 48))
             self.navigation.addItem(item)
             page = QWidget()
