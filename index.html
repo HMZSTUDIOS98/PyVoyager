@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b101b">
+  <title>PyVoyager · Windows Masaüstü Tarayıcısı</title>
+  <meta name="description" content="PyVoyager: Python, PyQt6 ve Qt WebEngine ile geliştirilen açık kaynaklı Windows masaüstü tarayıcısı.">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="assets/pyvoyager-logo.png">
+  <script>
+    (() => {
+      const k = 'pyvoyager_intro_seen';
+      let seen = false;
+      try { seen = sessionStorage.getItem(k) === '1'; } catch (e) {}
+      const tokens = (typeof window.name === 'string' ? window.name : '').split(';').filter(Boolean);
+      if (!seen && tokens.includes(k + '=1')) seen = true;
+
+      const navEntry = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      const isReload = (navEntry && navEntry.type === 'reload') || (window.performance && window.performance.navigation && window.performance.navigation.type === 1);
+
+      if (seen && !isReload) {
+        document.documentElement.classList.add('intro-skip');
+      } else {
+        try { sessionStorage.setItem(k, '1'); } catch (e) {}
+        if (!tokens.includes(k + '=1')) {
+          try { window.name = tokens.concat(k + '=1').join(';'); } catch (e) {}
+        }
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="spawn-intro" id="spawn-intro" role="dialog" aria-label="PyVoyager 1. Yıl Açılışı">
+    <div class="spawn-stage">
+      <img class="spawn-emblem" src="assets/forsaken-spawn.webp" alt="Forsaken Spawn" width="132" height="132">
+      <span class="spawn-badge">1. Yıl Özel · Spawn Edition</span>
+      <h2 class="spawn-title">PyVoyager 1 Yaşında!</h2>
+      <button class="spawn-skip" id="spawn-skip" type="button">Geç →</button>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="wrap top">
+      <a class="brand" href="index.html">
+        <img src="assets/pyvoyager-logo.webp" alt="PyVoyager" width="34" height="34">
+        <span>PyVoyager</span>
+      </a>
+      <nav class="nav" aria-label="PyVoyager gezinme">
+        <a href="index.html" data-page="index.html">Ana Sayfa</a>
+        <a href="features.html" data-page="features.html">Özellikler</a>
+        <a href="releases.html" data-page="releases.html">Sürümler</a>
+        <a href="https://github.com/HMZSTUDIOS98/PyVoyager" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a href="https://hmzstudios98.github.io/" target="_blank" rel="noopener noreferrer">HMZSTUDIOS</a>
+        <a class="dl-pill" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases/download/v0.2.0/PyVoyager-Setup-0.2.0.exe">İndir v0.2.0</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="wrap hero">
+      <div>
+        <div class="anniv-pill">
+          <img src="assets/forsaken-spawn.webp" alt="" width="16" height="16">
+          1. Yıl Özel · Açık Kaynak Tarayıcı
+        </div>
+        <h1>Hızlı, sade ve <span>senin kontrolünde.</span></h1>
+        <p class="lead">PyVoyager; Python, PyQt6 ve Qt WebEngine ile geliştirilen, gizliliğe ve kullanıcı geri bildirimine önem veren Windows masaüstü tarayıcısıdır.</p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases/download/v0.2.0/PyVoyager-Setup-0.2.0.exe">Windows x64 için indir ↗</a>
+          <a class="btn" href="features.html">Özellikleri gör →</a>
+          <a class="btn" href="releases.html">Sürüm notları →</a>
+        </div>
+      </div>
+
+      <div class="browser-mock" aria-hidden="true">
+        <div class="browser-bar">
+          <span class="dot r"></span>
+          <span class="dot y"></span>
+          <span class="dot g"></span>
+          <div class="tab-strip">
+            <span class="mock-tab">PyVoyager 0.2.0</span>
+            <span class="mock-tab dim">HMZSTUDIOS</span>
+            <span class="mock-tab dim">+ Yeni sekme</span>
+          </div>
+        </div>
+        <div class="browser-body">
+          <div class="address-pill">
+            <span>https://hmzstudios98.github.io</span>
+            <strong>WARP DNS Hazır</strong>
+          </div>
+          <div class="mock-center">
+            <img src="assets/pyvoyager-logo.webp" alt="" width="56" height="56">
+            <div>
+              <h3>PyQt6 + Qt WebEngine</h3>
+              <p>Sabitlenebilir sekmeler, yer imi içe/dışa aktarma ve temiz kapanış.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="wrap">
+        <div class="eyebrow">Özet</div>
+        <h2>Neden PyVoyager?</h2>
+        <div class="grid-3">
+          <article class="card">
+            <h3>Sekme ve Yer İmi Kontrolü</h3>
+            <p>Sekmeleri sabitle, sürükleyip sırala ve yer imlerini kolayca içe/dışa aktar.</p>
+          </article>
+          <article class="card">
+            <h3>WARP ve Sistem DNS Uyumu</h3>
+            <p>Cloudflare WARP kısayolu ve kurulu VPN/DNS uygulamalarıyla tam uyum.</p>
+          </article>
+          <article class="card">
+            <h3>Açık Kaynak</h3>
+            <p>Tüm kaynak kodları GitHub üzerinden incelenebilir ve topluluk katkısına açıktır.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <div class="foot">
+      <span>© 2026 PyVoyager · Bir HMZSTUDIOS projesi</span>
+      <div class="footlinks">
+        <a href="features.html">Özellikler</a>
+        <a href="releases.html">Sürümler</a>
+        <a href="https://hmzstudios98.github.io/" target="_blank" rel="noopener noreferrer">HMZSTUDIOS</a>
+        <a href="https://github.com/HMZSTUDIOS98/PyVoyager" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="spawnGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35"/>
+      <stop offset="65%" stop-color="#a78bfa" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#0b101b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="128" cy="128" r="120" fill="url(#spawnGlow)"/>
+  <!-- Outer 8-pointed Forsaken Spawn Starburst -->
+  <path fill="#f8fafc" d="M128 14 L145 78 L209 47 L178 111 L242 128 L178 145 L209 209 L145 178 L128 242 L111 178 L47 209 L78 145 L14 128 L78 111 L47 47 L111 78 Z"/>
+  <!-- Inner dark cutout ring -->
+  <circle cx="128" cy="128" r="46" fill="#0b101b" stroke="#38bdf8" stroke-width="6"/>
+  <!-- Core Spawn circle -->
+  <circle cx="128" cy="128" r="22" fill="#f8fafc"/>
+</svg>

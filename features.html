@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b101b">
+  <title>Özellikler · PyVoyager</title>
+  <meta name="description" content="PyVoyager masaüstü tarayıcısının temel özellikleri ve teknik mimarisi.">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="assets/pyvoyager-logo.png">
+  <script>
+    (() => {
+      const k = 'pyvoyager_intro_seen';
+      let seen = false;
+      try { seen = sessionStorage.getItem(k) === '1'; } catch (e) {}
+      const tokens = (typeof window.name === 'string' ? window.name : '').split(';').filter(Boolean);
+      if (!seen && tokens.includes(k + '=1')) seen = true;
+
+      const navEntry = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      const isReload = (navEntry && navEntry.type === 'reload') || (window.performance && window.performance.navigation && window.performance.navigation.type === 1);
+
+      if (seen && !isReload) {
+        document.documentElement.classList.add('intro-skip');
+      } else {
+        try { sessionStorage.setItem(k, '1'); } catch (e) {}
+        if (!tokens.includes(k + '=1')) {
+          try { window.name = tokens.concat(k + '=1').join(';'); } catch (e) {}
+        }
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="spawn-intro" id="spawn-intro" role="dialog" aria-label="PyVoyager 1. Yıl Açılışı">
+    <div class="spawn-stage">
+      <img class="spawn-emblem" src="assets/forsaken-spawn.webp" alt="Forsaken Spawn" width="132" height="132">
+      <span class="spawn-badge">1. Yıl Özel · Spawn Edition</span>
+      <h2 class="spawn-title">PyVoyager 1 Yaşında!</h2>
+      <button class="spawn-skip" id="spawn-skip" type="button">Geç →</button>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="wrap top">
+      <a class="brand" href="index.html">
+        <img src="assets/pyvoyager-logo.webp" alt="PyVoyager" width="34" height="34">
+        <span>PyVoyager</span>
+      </a>
+      <nav class="nav" aria-label="PyVoyager gezinme">
+        <a href="index.html" data-page="index.html">Ana Sayfa</a>
+        <a href="features.html" data-page="features.html">Özellikler</a>
+        <a href="releases.html" data-page="releases.html">Sürümler</a>
+        <a href="https://github.com/HMZSTUDIOS98/PyVoyager" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a href="https://hmzstudios98.github.io/" target="_blank" rel="noopener noreferrer">HMZSTUDIOS</a>
+        <a class="dl-pill" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases/download/v0.2.0/PyVoyager-Setup-0.2.0.exe">İndir v0.2.0</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="section">
+      <div class="wrap">
+        <div class="eyebrow">Özellikler</div>
+        <h2>Günlük kullanım için sade güç</h2>
+        <div class="grid-3">
+          <article class="card">
+            <h3>Gelişmiş Sekme Yönetimi</h3>
+            <p>Sekmeleri sabitle, sürükleyerek yeniden sırala ve tek tıkla yeni sekme aç.</p>
+          </article>
+          <article class="card">
+            <h3>Ağ ve DNS Uyumu</h3>
+            <p>Cloudflare WARP kısayolu ve Windows ile kurulu VPN/DNS uygulamalarını doğrudan kullanan ağ yapısı.</p>
+          </article>
+          <article class="card">
+            <h3>Yer İmleri &amp; Paneller</h3>
+            <p>Yer imlerini kolayca içe ve dışa aktar; yenilenmiş ayarlar ve indirme panelleriyle çalış.</p>
+          </article>
+          <article class="card">
+            <h3>PyQt6 + Qt WebEngine</h3>
+            <p>Modern Chromium tabanlı rendering motoru ve hafif masaüstü arayüz bileşenleri.</p>
+          </article>
+          <article class="card">
+            <h3>Temiz Kapanış</h3>
+            <p>WebEngine kapanış sırası düzeltmesiyle arka planda asılı kalan süreçleri önler.</p>
+          </article>
+          <article class="card">
+            <h3>Şeffaf Geliştirme</h3>
+            <p>Kullanıcı geri bildirimlerine göre şekillenen açık kaynaklı sürüm döngüsü.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <div class="foot">
+      <span>© 2026 PyVoyager · Bir HMZSTUDIOS projesi</span>
+      <div class="footlinks">
+        <a href="index.html">Ana Sayfa</a>
+        <a href="releases.html">Sürümler</a>
+        <a href="https://hmzstudios98.github.io/" target="_blank" rel="noopener noreferrer">HMZSTUDIOS</a>
+        <a href="https://github.com/HMZSTUDIOS98/PyVoyager" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
