@@ -34,6 +34,17 @@
   if (typeof HTMLDialogElement === 'undefined' ||
       typeof HTMLDialogElement.prototype.showModal !== 'function' ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const navigation = performance.getEntriesByType('navigation')[0];
+  const storageKey = 'hmz-intro-seen:' + name;
+  let seen = false;
+  try { seen = sessionStorage.getItem(storageKey) === '1'; } catch {
+    const siteRoot = new URL('.', document.currentScript.src).href;
+    seen = document.referrer.startsWith(siteRoot);
+  }
+  const reloading = navigation ? navigation.type === 'reload' : performance.navigation?.type === 1;
+  const returning = navigation?.type === 'back_forward';
+  if (returning || (seen && !reloading)) return;
+  try { sessionStorage.setItem(storageKey, '1'); } catch {}
   const dialog = document.createElement('dialog');
   dialog.className = 'veil-intro';
   dialog.setAttribute('aria-label', name + ' açılışı');
@@ -41,6 +52,8 @@
     <div class="veil-horizon"></div><div class="veil-frame"></div>
     <div class="veil-wing left">${wing}</div><div class="veil-wing right">${wing}</div>
     <div class="veil-flower one">${flower}</div><div class="veil-flower two">${flower}</div>
+    <div class="veil-portrait left"><img src="assets/intro/two-time.webp" alt=""></div>
+    <div class="veil-portrait right"><img src="assets/intro/azure.webp" alt=""></div>
     <div class="veil-dust"></div>
   </div>
   <div class="veil-stage">
@@ -66,10 +79,15 @@
   dialog.querySelector('h2').textContent = name;
   document.body.appendChild(dialog);
   dialog.showModal();
-  const timer = window.setTimeout(() => dialog.close(), 6000);
+  const timer = window.setTimeout(() => dialog.close(), 4000);
   dialog.querySelector('button').addEventListener('click', () => dialog.close());
+  const onPageShow = event => {
+    if (event.persisted && dialog.open) dialog.close();
+  };
+  window.addEventListener('pageshow', onPageShow);
   dialog.addEventListener('close', () => {
     window.clearTimeout(timer);
+    window.removeEventListener('pageshow', onPageShow);
     dialog.remove();
   }, { once: true });
 })();

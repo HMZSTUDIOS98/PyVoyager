@@ -111,7 +111,7 @@ html[data-studio="HMZtoHDD"] {
   background: #100d18;
   isolation: isolate;
 }
-.veil-intro[open] { display: grid; place-items: center; animation: veilCurtain 6s ease both; }
+.veil-intro[open] { display: grid; place-items: center; animation: veilCurtain 4s ease both; }
 .veil-intro::backdrop { background: #100d18; }
 .veil-landscape {
   position: absolute;
@@ -157,6 +157,22 @@ html[data-studio="HMZtoHDD"] .veil-landscape {
 .veil-flower { position: absolute; color: #b38ae3; opacity: .4; width: clamp(55px, 12vw, 160px); }
 .veil-flower.one { left: 9%; bottom: 14%; transform: rotate(-18deg); }
 .veil-flower.two { right: 10%; top: 12%; transform: rotate(22deg); }
+.veil-portrait {
+  position: absolute;
+  top: 43%;
+  width: clamp(48px, 9vw, 100px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d6b9ef50;
+  border-radius: 50%;
+  background: radial-gradient(circle, #70528b90, #21182e70 70%);
+  box-shadow: 0 0 22px #9c70cb25;
+  animation: veilPortrait 1.4s ease both;
+}
+.veil-portrait.left { left: 19%; }
+.veil-portrait.right { right: 19%; animation-delay: .2s; }
+.veil-portrait img { width: 84%; height: 84%; object-fit: contain; }
 .veil-dust {
   position: absolute;
   inset: 0;
@@ -165,7 +181,7 @@ html[data-studio="HMZtoHDD"] .veil-landscape {
   background-size: 89px 107px, 137px 151px;
   background-position: 10px 24px, 42px 12px;
   mask-image: radial-gradient(ellipse, #000, transparent 75%);
-  animation: veilDust 6s linear both;
+  animation: veilDust 4s linear both;
 }
 .veil-stage { position: relative; width: min(100%, 500px); text-align: center; }
 .veil-seal {
@@ -203,7 +219,7 @@ html[data-studio="HMZtoHDD"] .veil-landscape {
   height: 100%;
   background: linear-gradient(90deg, var(--violet), var(--stone));
   transform-origin: left;
-  animation: veilLoad 6s linear both;
+  animation: veilLoad 4s linear both;
 }
 .veil-skip {
   font: inherit;
@@ -217,6 +233,7 @@ html[data-studio="HMZtoHDD"] .veil-landscape {
 @keyframes veilCurtain { 0%, 100% { opacity: 0; } 8%, 92% { opacity: 1; } }
 @keyframes veilTurn { to { transform: rotate(360deg); } }
 @keyframes veilBloom { from { opacity: 0; scale: .72; } to { opacity: 1; scale: 1; } }
+@keyframes veilPortrait { from { opacity: 0; scale: .8; } to { opacity: .85; scale: 1; } }
 @keyframes veilWing { from { opacity: 0; translate: 0 20px; } to { opacity: .48; translate: 0 0; } }
 @keyframes veilDust { from { transform: translateY(10px); } to { transform: translateY(-10px); } }
 @keyframes veilText { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
@@ -225,6 +242,11 @@ html[data-studio="HMZtoHDD"] .veil-landscape {
   .veil-seal { width: min(32vh, 150px); }
   .veil-product { display: none; }
   .veil-progress { margin: 10px auto; }
+}
+@media (max-width: 600px) {
+  .veil-portrait { top: 31%; width: 44px; }
+  .veil-portrait.left { left: 5%; }
+  .veil-portrait.right { right: 5%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .veil-intro { display: none !important; }
