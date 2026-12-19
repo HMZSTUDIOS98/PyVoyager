@@ -1,0 +1,161 @@
+.product-intro {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  color: #f4f5ff;
+  background: radial-gradient(ellipse at 50% 35%, var(--intro-glow), #090c17 72%);
+  --intro-accent: #a7a4ff;
+  --intro-glow: #25224b;
+}
+.product-intro.hdd-intro {
+  --intro-accent: #72e3bc;
+  --intro-glow: #123c35;
+}
+.product-intro[open] {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  animation: productCurtain 6s ease both;
+}
+.product-intro::backdrop { background: #090c17; }
+.product-stage {
+  width: min(100%, 400px);
+  text-align: center;
+}
+.product-art {
+  height: 180px;
+  display: grid;
+  place-items: center;
+  perspective: 800px;
+}
+.browser-window {
+  width: min(82vw, 250px);
+  height: 142px;
+  padding: 12px;
+  border: 1px solid var(--intro-accent);
+  border-radius: 14px;
+  background: #17182d;
+  box-shadow: 0 0 40px #7771bf40;
+  animation: windowEnter 1.3s ease both;
+}
+.browser-tabs { display: flex; gap: 6px; }
+.browser-tabs i {
+  height: 13px;
+  flex: 1;
+  border-radius: 5px 5px 0 0;
+  background: #39375c;
+}
+.browser-tabs i:first-child {
+  background: var(--intro-accent);
+  animation: tabSelect 3s 0.8s ease both;
+}
+.browser-address {
+  height: 9px;
+  margin: 7px 0;
+  border-radius: 8px;
+  background: #30314e;
+  overflow: hidden;
+}
+.browser-address span {
+  display: block;
+  height: 100%;
+  background: var(--intro-accent);
+  transform-origin: left;
+  animation: addressFill 2.8s 0.5s ease both;
+}
+.browser-page { display: grid; place-items: center; height: 75px; }
+.browser-page img { width: 56px; height: 56px; object-fit: contain; }
+.disk-stack {
+  position: relative;
+  width: 190px;
+  height: 135px;
+  transform-style: preserve-3d;
+  transform: rotateX(48deg) rotateZ(-25deg);
+  animation: stackEnter 1.8s ease both;
+}
+.disk-layer {
+  position: absolute;
+  inset: 0 22px;
+  border: 1px solid var(--intro-accent);
+  border-radius: 50%;
+  background: repeating-radial-gradient(ellipse, #174c42 0 8px, #22705d 9px 10px);
+  box-shadow: 0 0 18px #72e3bc35;
+}
+.layer-3 { transform: translateZ(-32px); opacity: 0.55; }
+.layer-2 { transform: translateZ(-16px); opacity: 0.8; }
+.layer-1 {
+  display: grid;
+  place-items: center;
+  transform: translateZ(0);
+}
+.layer-1 img { width: 40px; height: 40px; object-fit: contain; border-radius: 50%; }
+.product-copy { animation: copyEnter 1s 0.5s ease both; }
+.product-kicker {
+  color: var(--intro-accent);
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.product-copy h2 {
+  margin: 0;
+  font-size: clamp(2.4rem, 9vw, 4rem);
+  letter-spacing: -0.05em;
+}
+.product-caption { color: #b8bed2; }
+.product-progress {
+  height: 3px;
+  margin: 24px 0 18px;
+  background: #ffffff24;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.product-progress span {
+  display: block;
+  height: 100%;
+  background: var(--intro-accent);
+  transform-origin: left;
+  animation: addressFill 6s linear both;
+}
+.product-skip {
+  color: #f4f5ff;
+  background: #ffffff12;
+  border: 1px solid #ffffff40;
+  padding: 9px 16px;
+  border-radius: 30px;
+  font: inherit;
+  cursor: pointer;
+}
+@keyframes productCurtain {
+  0%, 100% { opacity: 0; }
+  8%, 92% { opacity: 1; }
+}
+@keyframes windowEnter {
+  from { opacity: 0; transform: translateY(16px) rotateY(-18deg); }
+  to { opacity: 1; transform: translateY(0) rotateY(0); }
+}
+@keyframes tabSelect {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.55; }
+  65% { opacity: 1; }
+}
+@keyframes addressFill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes stackEnter {
+  from { opacity: 0; transform: rotateX(35deg) rotateZ(-40deg) translateY(12px); }
+  to { opacity: 1; transform: rotateX(48deg) rotateZ(-25deg) translateY(0); }
+}
+@keyframes copyEnter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .product-intro { display: none; }
+}

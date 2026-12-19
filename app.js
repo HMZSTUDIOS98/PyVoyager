@@ -1,21 +1,4 @@
 (() => {
-  // 1. Intro
-  const intro = document.getElementById('spawn-intro');
-  const skip = document.getElementById('spawn-skip');
-  if (intro) {
-    if (document.documentElement.classList.contains('intro-skip')) {
-      intro.remove();
-    } else {
-      const dismiss = () => {
-        if (intro.classList.contains('done')) return;
-        intro.classList.add('done');
-        setTimeout(() => intro.remove(), 500);
-      };
-      if (skip) skip.addEventListener('click', dismiss);
-      setTimeout(dismiss, 2300);
-    }
-  }
-
   // 2. Mobile Nav & Active Link
   const btn = document.querySelector('.nav-toggle');
   const nav = document.getElementById('main-nav');
