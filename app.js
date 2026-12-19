@@ -1,14 +1,4 @@
 (() => {
-  // Intro runs on the home page on every load.
-  const intro = document.querySelector('.product-intro');
-  if (intro && typeof intro.showModal === 'function' &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    intro.showModal();
-    const timer = window.setTimeout(() => intro.close(), 5500);
-    intro.querySelector('.product-skip').addEventListener('click', () => intro.close());
-    intro.addEventListener('close', () => window.clearTimeout(timer), { once: true });
-  }
-
   // 2. Mobile Nav & Active Link
   const btn = document.querySelector('.nav-toggle');
   const nav = document.getElementById('main-nav');
