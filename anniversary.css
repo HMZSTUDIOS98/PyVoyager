@@ -1,0 +1,84 @@
+html.anniversary-active[data-studio] {
+  --lilac: #f1a0ae;
+  --violet: #a82a49;
+  --edge: #e3718538;
+  --stone: #f3c7cc;
+}
+html.anniversary-active body {
+  background:
+    linear-gradient(#160c17e8, #160c17f2),
+    url("assets/intro/realm-event.webp") center / cover fixed,
+    #160c17;
+}
+.anniversary-active .anniversary-showcase {
+  width: min(1120px, calc(100% - 32px));
+  margin: 12px auto 36px;
+  overflow: hidden;
+  border: 1px solid #e3718555;
+  border-radius: 20px;
+  background:
+    linear-gradient(90deg, #1b0c18 8%, #210b17bd 56%, #210b1755),
+    url("assets/intro/realm-event.webp") center / cover;
+  box-shadow: 0 20px 55px #12071380;
+}
+.anniversary-inner {
+  min-height: 210px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(20px, 4vw, 44px);
+}
+.anniversary-copy { max-width: 430px; }
+.anniversary-date { color: #f1a0ae; letter-spacing: .15em; font-size: .75rem; }
+.anniversary-copy h2 { margin: 5px 0; }
+.anniversary-copy p:last-child { color: #dec5ce; }
+.anniversary-art { display: flex; gap: 10px; flex: none; }
+.anniversary-art img {
+  width: clamp(80px, 13vw, 160px);
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border: 1px solid #ed879277;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #100711aa;
+}
+html.anniversary-active[data-studio] .veil-landscape {
+  background:
+    radial-gradient(ellipse at center, #270d23a0, #130911d9 75%),
+    url("assets/intro/realm-event.webp") center / cover;
+}
+.anniversary-active .veil-landscape::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("assets/intro/corruption.svg") center / cover no-repeat;
+  pointer-events: none;
+  animation: corruptionSpread 3.6s ease-out both;
+}
+.anniversary-active .veil-wing { color: #ef9cae; }
+.anniversary-active .veil-portrait {
+  width: clamp(60px, 12vw, 145px);
+  border-color: #e0778a80;
+  background: #2a1023;
+  overflow: hidden;
+}
+.anniversary-active .veil-portrait img { width: 100%; height: 100%; object-fit: cover; }
+.anniversary-active .veil-portrait.left {
+  background: #2a1023 url("assets/intro/two-time-portrait.webp") center / cover;
+}
+.anniversary-active .veil-portrait.right {
+  background: #2a1023 url("assets/intro/azure-event.webp") center / cover;
+}
+.anniversary-active .veil-portrait img { visibility: hidden; }
+@keyframes corruptionSpread {
+  from { opacity: 0; scale: .88; }
+  35% { opacity: .65; }
+  to { opacity: .9; scale: 1; }
+}
+@media (max-width: 600px) {
+  .anniversary-inner { flex-direction: column; align-items: flex-start; }
+  .anniversary-art img { width: 88px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .anniversary-active .veil-landscape::after { animation: none; }
+}
