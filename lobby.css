@@ -1,0 +1,9 @@
+/* Approved lobby background */
+html:not(.anniversary-active) body {
+  background: linear-gradient(90deg, #100e1b99, #100e1b44),
+    url("assets/lobby/lobby-background.png") center center / cover fixed,
+    #100e1b;
+}
+@media (max-width: 700px) {
+  html:not(.anniversary-active) body { background-attachment: scroll; }
+}
