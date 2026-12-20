@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="nocturne.css">
   <link rel="stylesheet" href="anniversary.css">
   <link rel="stylesheet" href="lobby.css">
+  <link rel="stylesheet" href="browser-tour.css">
 </head>
 <body>
 
@@ -75,7 +76,12 @@
               <p id="mock-desc">Sabitlenebilir sekmeler, yer imi içe/dışa aktarma ve temiz kapanış.</p>
             </div>
           </div>
+          <div class="tour-controls">
+            <span>Tarayıcı kullanım demosu</span>
+            <button class="tour-toggle" type="button" hidden>Demoyu durdur</button>
+          </div>
         </div>
+        <span class="tour-cursor" aria-hidden="true"></span>
       </div>
     </section>
 
@@ -114,6 +120,7 @@
   </footer>
 
   <script src="app.js"></script>
+  <script src="browser-tour.js"></script>
   <script src="anniversary.js"></script>
   <script src="nocturne.js"></script>
 </body>

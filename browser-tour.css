@@ -1,0 +1,43 @@
+.browser-mock { position: relative; }
+.tour-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 15px;
+  height: 20px;
+  background: #f5edff;
+  clip-path: polygon(0 0, 100% 65%, 56% 68%, 75% 100%, 50% 100%, 32% 72%, 0 90%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform .6s ease, opacity .2s ease;
+}
+.tour-cursor.visible { opacity: 1; }
+.tour-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: .78rem;
+}
+.tour-toggle {
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: #292039;
+  color: var(--ink);
+  padding: 7px 12px;
+  min-height: 36px;
+  font: inherit;
+  cursor: pointer;
+}
+.mock-tab.is-selected { box-shadow: 0 0 12px #b9adf433; }
+@media (max-width: 600px) {
+  .tour-toggle { min-height: 44px; }
+  .tour-controls { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-cursor, .tour-toggle { display: none; }
+}
+
