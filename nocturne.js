@@ -31,6 +31,7 @@
       brand.prepend(mark);
     }
   });
+  if (document.documentElement.hasAttribute('data-product-intro')) return;
   if (typeof HTMLDialogElement === 'undefined' ||
       typeof HTMLDialogElement.prototype.showModal !== 'function' ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
