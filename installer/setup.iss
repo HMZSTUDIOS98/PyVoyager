@@ -1,6 +1,6 @@
 #define MyAppName "PyVoyager"
-#define MyAppVersion "0.2.0"
-#define MyAppNumericVersion "0.2.0.0"
+#define MyAppVersion "0.2.1"
+#define MyAppNumericVersion "0.2.1.0"
 #define MyAppPublisher "HMZSTUDIOS98"
 #define MyAppExeName "PyVoyager.exe"
 #define MyAppId "{{C9D53D08-5171-4E9F-88AC-9309A8C5931E}"
@@ -68,6 +68,25 @@ Source: "{#MyAppSourceDir}\*"; DestDir: "{app}"; Components: application; Flags:
 [Icons]
 Name: "{group}\PyVoyager"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\PyVoyager"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+Root: HKLM; Subkey: "Software\Classes\PyVoyagerURL"; ValueType: string; ValueName: ""; ValueData: "PyVoyager HTML Document"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Classes\PyVoyagerURL"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKLM; Subkey: "Software\Classes\PyVoyagerURL\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"",0"
+Root: HKLM; Subkey: "Software\Classes\PyVoyagerURL\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager"; ValueType: string; ValueName: ""; ValueData: "PyVoyager"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "PyVoyager"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "PyVoyager Web Tarayıcısı"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\{#MyAppExeName}"",0"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities\Startmenu"; ValueType: string; ValueName: "StartMenuInternet"; ValueData: "PyVoyager"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities\URLAssociations"; ValueType: string; ValueName: "http"; ValueData: "PyVoyagerURL"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities\URLAssociations"; ValueType: string; ValueName: "https"; ValueData: "PyVoyagerURL"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities\FileAssociations"; ValueType: string; ValueName: ".html"; ValueData: "PyVoyagerURL"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities\FileAssociations"; ValueType: string; ValueName: ".htm"; ValueData: "PyVoyagerURL"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"",0"
+Root: HKLM; Subkey: "Software\Clients\StartMenuInternet\PyVoyager\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"""
+Root: HKLM; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "PyVoyager"; ValueData: "Software\Clients\StartMenuInternet\PyVoyager\Capabilities"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "PyVoyager'ı başlat"; Flags: nowait postinstall skipifsilent

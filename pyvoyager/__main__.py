@@ -48,8 +48,18 @@ def main():
 
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(runtime.APP_ICON_PATH))
-    window = PyVoyager()
+    incognito = any(arg in ("--incognito", "--private") for arg in sys.argv[1:])
+    window = PyVoyager(incognito=incognito)
     window.show()
+    from PyQt6.QtCore import QUrl
+    for argument in sys.argv[1:]:
+        if argument in ("--incognito", "--private"):
+            continue
+        lower = argument.lower()
+        if lower.startswith(("http://", "https://", "file://")):
+            window.add_new_tab(argument)
+        elif os.path.isfile(argument) and lower.endswith((".html", ".htm")):
+            window.add_new_tab(QUrl.fromLocalFile(os.path.abspath(argument)).toString())
     sys.exit(app.exec())
 
 

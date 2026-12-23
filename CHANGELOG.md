@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 — Browser tools
+
+- Startup preparation screen with a Spawn animation. Place an optional Spawn.gif in pyvoyager/assets.
+- Local HTML opening, page search, reading view and per-site zoom.
+- New-tab dashboard with a clock and editable shortcuts.
+- Tab group labels and colors, command menu and configurable shortcuts.
+- Theme gallery and a date-limited Forsaken Spectre Corruption theme.
+- Extension catalog with category and name filters.
+
+The Forsaken theme uses a configurable anniversary date and a 30-day window. Official artwork and collaboration approval remain pending. The extension catalog is empty until entries are supplied in pyvoyager/assets/catalog.json.
+
 ## 0.2.0 — Feature release
 
 ### Added

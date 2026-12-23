@@ -1,14 +1,9 @@
 import logging
-import os
-import re
 
-from PyQt6.QtCore import QEvent, QSize, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QPixmap
+from PyQt6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QSizePolicy,
     QTabBar,
     QStackedWidget,
     QToolButton,
@@ -16,7 +11,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from PyQt6.QtWebEngineCore import (
+    QWebEngineContextMenuRequest,
     QWebEngineCertificateError,
+    QWebEngineFullScreenRequest,
     QWebEngineNewWindowRequest,
     QWebEnginePage,
     QWebEngineProfile,
@@ -24,6 +21,26 @@ from PyQt6.QtWebEngineCore import (
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from ..core import runtime
+from ..core.engine import ENGINE_QT, ENGINE_WEBVIEW2
+from ..core.privacy import permission_label
+from ..core.webview2 import WebView2Host
+
+
+class TabHeader(QWidget):
+    """Themed strip behind the tab controls."""
+    def paintEvent(self, event):
+        if self.property("themeName") != "forsaken":
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#100E10"))
+        painter.setPen(QColor("#372429"))
+        # Fine diagonal marks at the right edge suggest worn print.
+        for x in range(max(0, self.width() - 180), self.width(), 9):
+            painter.drawLine(x, 0, x - 18, self.height())
+        painter.setPen(QColor("#8E4146"))
+        painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+        painter.end()
 
 
 class VoyagerTabBar(QTabBar):
@@ -39,12 +56,105 @@ class VoyagerTabBar(QTabBar):
         self.setIconSize(QSize(16, 16))
         self.setMovable(True)
         self.setDrawBase(False)
+        self._indicator = QRectF()
+        self._indicator_color = QColor("#72D8C5")
+        # Animate the indicator independently of the tab bar's geometry.
+        self._indicator_animation = QVariantAnimation(self)
+        self._indicator_animation.setDuration(180)
+        self._indicator_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._indicator_animation.valueChanged.connect(self._move_indicator)
+        self.currentChanged.connect(self._animate_indicator)
+        self._width_tab = None
+        self._width_factor = 1.0
+        self._width_animation = QVariantAnimation(self)
+        self._width_animation.setDuration(180)
+        self._width_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._width_animation.valueChanged.connect(self._resize_tab)
+        self._width_animation.finished.connect(self._finish_width_animation)
+        self._after_width_animation = None
+
+    def _resize_tab(self, value):
+        self._width_factor = float(value)
+        self.updateGeometry()
+        self.update()
+        # Refresh QTabBar's cached layout when the size hint changes.
+        if self._width_tab is not None and self._width_tab < self.count():
+            self.setTabText(self._width_tab, self.tabText(self._width_tab))
+
+    def _finish_width_animation(self):
+        callback = self._after_width_animation
+        index = self._width_tab
+        self._after_width_animation = None
+        self._width_tab = None
+        self._width_factor = 1.0
+        if index is not None and index < self.count():
+            self.setTabText(index, self.tabText(index))
+        self.updateGeometry()
+        if callback:
+            callback()
+
+    def animate_tab_width(self, index, start, end, callback=None):
+        if self._after_width_animation is not None:
+            return
+        self._width_animation.stop()
+        self._width_tab = index
+        self._after_width_animation = callback
+        self._width_animation.setStartValue(float(start))
+        self._width_animation.setEndValue(float(end))
+        self._width_animation.start()
+
+    def tabInserted(self, index):
+        super().tabInserted(index)
+        if hasattr(self, "_width_animation") and self.isVisible():
+            self.animate_tab_width(index, 0.25, 1.0)
+
+    def _move_indicator(self, rect):
+        self._indicator = QRectF(rect)
+        self.update()
+
+    def _animate_indicator(self, index):
+        self._indicator_animation.stop()
+        if index < 0:
+            self._move_indicator(QRectF())
+            return
+        target = QRectF(self.tabRect(index))
+        if self._indicator.isEmpty() or not self.isVisible():
+            self._move_indicator(target)
+            return
+        self._indicator_animation.setStartValue(self._indicator)
+        self._indicator_animation.setEndValue(target)
+        self._indicator_animation.start()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        index = self.currentIndex()
+        if index < 0:
+            return
+        rect = self._indicator if not self._indicator.isEmpty() else QRectF(self.tabRect(index))
+        if rect.width() < 12:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._indicator_color)
+        painter.drawRoundedRect(QRectF(rect.left() + 8, rect.bottom() - 3,
+                                       rect.width() - 16, 2), 1, 1)
+        painter.end()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.currentIndex() >= 0:
+            self._indicator_animation.stop()
+            self._move_indicator(QRectF(self.tabRect(self.currentIndex())))
 
     def tabSizeHint(self, index):
         size = super().tabSizeHint(index)
         if self.tabData(index) == self.PINNED_TAB_DATA:
             return QSize(42, max(size.height(), 36))
-        return QSize(min(max(size.width(), 132), 228), max(size.height(), 36))
+        width = min(max(size.width(), 132), 228)
+        if index == getattr(self, "_width_tab", None):
+            width = max(24, round(width * self._width_factor))
+        return QSize(width, max(size.height(), 36))
 
 
 class VoyagerTabWidget(QWidget):
@@ -59,7 +169,7 @@ class VoyagerTabWidget(QWidget):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(0)
 
-        self._header = QWidget(self)
+        self._header = TabHeader(self)
         self._header.setObjectName("tabHeader")
         self._header_layout = QHBoxLayout(self._header)
         self._header_layout.setContentsMargins(8, 2, 8, 0)
@@ -72,18 +182,47 @@ class VoyagerTabWidget(QWidget):
         self._toolbar = None
         self._tabs_closable = False
         self._close_buttons = {}
+        self._closing_page = None
+        self._pending_closes = []
         self._stack = QStackedWidget(self)
         self._stack.setObjectName("browserPageStack")
         self._layout.addWidget(self._stack, 1)
 
         self._tab_bar.currentChanged.connect(self._on_current_changed)
-        self._tab_bar.tabCloseRequested.connect(self.tabCloseRequested)
+        self._tab_bar.tabCloseRequested.connect(self._request_animated_close)
         self._tab_bar.tabMoved.connect(self._sync_stack_move)
 
     def _on_current_changed(self, index):
         if 0 <= index < self._stack.count():
             self._stack.setCurrentIndex(index)
         self.currentChanged.emit(index)
+
+    def _request_animated_close(self, index):
+        page = self.widget(index)
+        if page is None:
+            return
+        if self._closing_page is not None:
+            if page is not self._closing_page and page not in self._pending_closes:
+                self._pending_closes.append(page)
+            return
+        self._closing_page = page
+
+        def finish():
+            current_index = self.indexOf(page)
+            if current_index >= 0:
+                self.tabCloseRequested.emit(current_index)
+            self._closing_page = None
+            QTimer.singleShot(0, self._close_next_pending)
+
+        self._tab_bar.animate_tab_width(index, 1.0, 0.18, finish)
+
+    def _close_next_pending(self):
+        while self._pending_closes and self._closing_page is None:
+            page = self._pending_closes.pop(0)
+            index = self.indexOf(page)
+            if index >= 0:
+                self._request_animated_close(index)
+                break
 
     def _sync_stack_move(self, source, target):
         if source == target or not (0 <= source < self._stack.count()):
@@ -105,6 +244,11 @@ class VoyagerTabWidget(QWidget):
         self._toolbar = toolbar
         if toolbar is not None:
             self._layout.insertWidget(1, toolbar)
+
+    def set_chrome_visible(self, visible: bool):
+        self._header.setVisible(visible)
+        if self._toolbar is not None:
+            self._toolbar.setVisible(visible)
 
     def tabBar(self):
         return self._tab_bar
@@ -143,12 +287,14 @@ class VoyagerTabWidget(QWidget):
                 button.setFixedSize(18, 18)
                 button.clicked.connect(
                     lambda _checked=False, target=page:
-                        self.tabCloseRequested.emit(self.indexOf(target))
+                        self._request_animated_close(self.indexOf(target))
                 )
                 self._close_buttons[page] = button
-            self._tab_bar.setTabButton(
-                index, QTabBar.ButtonPosition.RightSide, button
-            )
+            side = QTabBar.ButtonPosition.RightSide
+            if self._tab_bar.tabButton(index, side) is not button:
+                self._tab_bar.setTabButton(index, side, button)
+            button.show()
+            button.raise_()
 
     def addTab(self, widget, *args):
         index = self._stack.addWidget(widget)
@@ -245,14 +391,6 @@ class VoyagerTabWidget(QWidget):
         bar.updateGeometry()
         bar.update()
 
-# Chrome Web Store URL pattern → extension ID (32 lowercase letters)
-_WS_PATTERN = re.compile(
-    r"(?:chromewebstore\.google\.com|chrome\.google\.com/webstore)"
-    r"/detail/(?:[^/?#]+/)?([a-z]{32})",
-    re.IGNORECASE,
-)
-
-
 class BrowserView(QWebEngineView):
     CONTEXT_MENU_TRANSLATIONS = {
         "Back": "Geri",
@@ -289,6 +427,43 @@ class BrowserView(QWebEngineView):
         menu = self.createStandardContextMenu()
         if not menu:
             return
+
+        request = self.lastContextMenuRequest()
+        owner = self.window()
+        page_url = self.url()
+        host = page_url.host().lower()
+        is_youtube_video = (
+            host == "youtu.be" and bool(page_url.path().strip("/"))
+        ) or (
+            (host == "youtube.com" or host.endswith(".youtube.com"))
+            and (page_url.path() == "/watch" or page_url.path().startswith("/shorts/"))
+        )
+        if is_youtube_video and hasattr(owner, "choose_video_for_idm"):
+            video_action = menu.addAction("Bu videoyu indir…")
+            video_action.triggered.connect(
+                lambda _checked=False, url=QUrl(page_url): owner.choose_video_for_idm(url)
+            )
+        if request is not None and hasattr(owner, "download_media_with_idm"):
+            link_url = request.linkUrl()
+            if link_url.isValid() and link_url.scheme().lower() in ("http", "https", "ftp") and link_url.host():
+                link_action = menu.addAction("Bağlantıyı IDM ile indir")
+                link_action.triggered.connect(
+                    lambda _checked=False, url=QUrl(link_url): owner.download_media_with_idm(url)
+                )
+        if request is not None and request.mediaType() in (
+            QWebEngineContextMenuRequest.MediaType.MediaTypeVideo,
+            QWebEngineContextMenuRequest.MediaType.MediaTypeAudio,
+        ):
+            media_url = request.mediaUrl()
+            owner = self.window()
+            if hasattr(owner, "download_media_with_idm"):
+                action = menu.addAction("Video / sesi IDM ile indir")
+                if media_url.isValid() and media_url.scheme().lower() in ("http", "https"):
+                    action.triggered.connect(lambda _checked=False, url=QUrl(media_url):
+                                             owner.download_media_with_idm(url))
+                else:
+                    action.setText("IDM · Medya aktarımı hakkında")
+                    action.triggered.connect(owner.show_idm_media_info)
 
         for action in menu.actions():
             clean_text = action.text().replace("&", "").strip()
@@ -332,132 +507,42 @@ class BrowserView(QWebEngineView):
         menu.exec(event.globalPos())
 
 
-class WebStoreBanner(QWidget):
-    """Floating banner shown when user visits Chrome Web Store extension detail pages."""
-
-    install_requested = pyqtSignal(str)  # emits extension ID
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._ext_id = ""
-        self.setVisible(False)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(10)
-
-        self.icon_label = QLabel()
-        self.icon_label.setFixedSize(160, 56)
-        art_path = os.path.join(runtime.APP_ASSETS_DIR, "banners", "extension_banner.png")
-        pixmap = QPixmap(art_path)
-        if not pixmap.isNull():
-            self.icon_label.setPixmap(pixmap.scaled(
-                self.icon_label.size(), Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            ))
-
-        self.text_label = QLabel("Bu eklentiyi <b>PyVoyager</b>'a ekle")
-        self.text_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-        self.install_btn = QPushButton("PyVoyager'a Ekle")
-        self.install_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.install_btn.setFixedHeight(32)
-        self.install_btn.clicked.connect(self._on_install_clicked)
-
-        layout.addWidget(self.icon_label)
-        layout.addWidget(self.text_label, 1)
-        layout.addWidget(self.install_btn)
-        self.setLayout(layout)
-        self._apply_style()
-
-    def _apply_style(self, theme="dark"):
-        colors = runtime.THEME_COLORS.get(theme, runtime.THEME_COLORS["dark"])
-        self.setStyleSheet(
-            "WebStoreBanner {"
-            "  background: %(surface)s;"
-            "  border-bottom: 2px solid %(accent)s;"
-            "}"
-            "QLabel { color: %(text)s; font-size: 13px; }"
-            "QPushButton {"
-            "  background: %(accent)s;"
-            "  color: %(selected_text)s;"
-            "  border: none;"
-            "  border-radius: 6px;"
-            "  padding: 0 16px;"
-            "  font-size: 13px;"
-            "  font-weight: bold;"
-            "}"
-            "QPushButton:hover { background: %(raised)s; }"
-            "QPushButton:pressed { background: %(border)s; }" % colors
-        )
-
-    def set_theme(self, theme):
-        self._apply_style(theme)
-
-    def show_for(self, ext_id: str, name_hint: str = ""):
-        self._ext_id = ext_id
-        display = f"<b>{name_hint}</b>" if name_hint else "Bu eklenti"
-        self.text_label.setText(f"{display} — PyVoyager'a eklemek ister misin?")
-        self.setVisible(True)
-
-    def hide_banner(self):
-        self._ext_id = ""
-        self.setVisible(False)
-
-    def _on_install_clicked(self):
-        if self._ext_id:
-            self.install_requested.emit(self._ext_id)
-
-
-# ---------------------------------------------------------------------------
-# JavaScript injected into Chrome Web Store pages to suppress Google's
-# "Switch to Chrome" dialog and patch the install button's data-item-id so
-# we can read the extension ID easily from Python.
-# ---------------------------------------------------------------------------
-_WEBSTORE_JS = r"""
-(function() {
-    // Suppress "use Chrome" banner / redirect overlays
-    var style = document.createElement('style');
-    style.textContent = '[data-view="download-manager"], .EGBwpe, .VfPpkd-dgl2Hf-ppHlrf-sM5MNb { display:none!important; }';
-    document.head.appendChild(style);
-
-    // Extract extension ID from URL and store on window for Python to read
-    var m = location.pathname.match(/\/detail\/(?:[^\/]+\/)?([a-z]{32})/i);
-    window.__pyvoyager_ext_id = m ? m[1].toLowerCase() : '';
-
-    // Intercept all clicks on the install / Add to Chrome button
-    document.addEventListener('click', function(e) {
-        var btn = e.target && e.target.closest(
-            'button[jsaction*="InstallExtension"], '
-            + '[data-action="install"], '
-            + '.nVHTwe, .EEDJRb'
-        );
-        if (btn && window.__pyvoyager_ext_id) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            // Signal Python handler via title trick (QWebEnginePage.titleChanged)
-            document.title = '__PYVOYAGER_INSTALL__:' + window.__pyvoyager_ext_id;
-        }
-    }, true);
-})();
-"""
-
-
 class BrowserTab(QWidget):
-    # Emitted when the Web Store "Add to Chrome" button is clicked via JS injection
-    webstore_install_requested = pyqtSignal(str)  # extension ID
+    fullscreen_requested = pyqtSignal(QWebEngineFullScreenRequest)
+    backend_unavailable = pyqtSignal(str)
 
-    def __init__(self, parent=None, profile=None, homepage="https://www.google.com"):
+    def __init__(
+        self,
+        parent=None,
+        profile=None,
+        homepage="https://www.google.com",
+        engine=ENGINE_QT,
+        user_data_dir="",
+        incognito=False,
+    ):
         super().__init__(parent)
         self._outer_layout = QVBoxLayout(self)
         self._outer_layout.setContentsMargins(0, 0, 0, 0)
         self._outer_layout.setSpacing(0)
 
-        # Web Store install banner (hidden by default)
-        self.ws_banner = WebStoreBanner(self)
-        self.ws_banner.install_requested.connect(self.webstore_install_requested)
-        self._outer_layout.addWidget(self.ws_banner)
+        self.pinned = False
+        self.is_webview2 = False
+
+        if engine == ENGINE_WEBVIEW2:
+            host = WebView2Host(
+                homepage=homepage,
+                user_data_dir=user_data_dir,
+                incognito=incognito,
+                parent=self,
+            )
+            if host.is_available():
+                self.browser = host
+                self.is_webview2 = True
+                host.backend_unavailable.connect(self.backend_unavailable.emit)
+                self._outer_layout.addWidget(self.browser, 1)
+                self.setLayout(self._outer_layout)
+                return
+            host.dispose()
 
         self.browser = BrowserView()
 
@@ -468,52 +553,37 @@ class BrowserTab(QWidget):
         self._outer_layout.addWidget(self.browser, 1)
         self.setLayout(self._outer_layout)
 
-        self.pinned = False
         self.browser.page().linkHovered.connect(self.link_hovered)
         self.browser.page().newWindowRequested.connect(self.new_window_requested)
         self.browser.page().certificateError.connect(self.certificate_error)
+        self.browser.page().featurePermissionRequested.connect(self.feature_permission_requested)
+        self.browser.page().fullScreenRequested.connect(self.fullscreen_requested)
         self.browser.installEventFilter(self)
 
-        # Web Store integration: show banner on detail pages, inject JS
-        self.browser.urlChanged.connect(self._on_url_changed)
-        self.browser.loadFinished.connect(self._on_load_finished)
-        # Also listen for title changes so JS can signal "install" via title trick
-        self.browser.page().titleChanged.connect(self._on_title_changed)
+    def dispose(self):
+        if hasattr(self.browser, "dispose"):
+            self.browser.dispose()
+
+    def navigate(self, url):
+        self.browser.setUrl(QUrl(url))
+
+    def current_url(self) -> QUrl:
+        return self.browser.url()
+
+    def current_title(self) -> str:
+        return self.browser.title()
+
+    def go_back(self):
+        self.browser.back()
+
+    def go_forward(self):
+        self.browser.forward()
+
+    def refresh_page(self):
+        self.browser.reload()
 
     def set_theme(self, theme):
-        self.ws_banner.set_theme(theme)
-
-    # ------------------------------------------------------------------
-    # Web Store integration helpers
-    # ------------------------------------------------------------------
-
-    def _on_url_changed(self, url: QUrl):
-        url_str = url.toString()
-        m = _WS_PATTERN.search(url_str)
-        if m:
-            self.ws_banner.show_for(m.group(1).lower())
-        else:
-            self.ws_banner.hide_banner()
-
-    def _on_load_finished(self, ok: bool):
-        url_str = self.browser.url().toString()
-        if _WS_PATTERN.search(url_str):
-            self.browser.page().runJavaScript(_WEBSTORE_JS)
-
-    def _on_title_changed(self, title: str):
-        """JS signals install intent by setting document.title to __PYVOYAGER_INSTALL__:<id>."""
-        PREFIX = "__PYVOYAGER_INSTALL__:"
-        if title.startswith(PREFIX):
-            ext_id = title[len(PREFIX):].strip().lower()
-            if re.fullmatch(r"[a-z]{32}", ext_id):
-                self.webstore_install_requested.emit(ext_id)
-                # Restore the real title asynchronously
-                self.browser.page().runJavaScript(
-                    "document.title = document.querySelector('title') "
-                    "? document.querySelector('h1') && document.querySelector('h1').textContent "
-                    "  || document.title.replace(/^__PYVOYAGER_INSTALL__:[a-z]{32}/, '').trim() "
-                    ": '';"
-                )
+        pass
 
     def eventFilter(self, obj, event):
         if (
@@ -557,6 +627,7 @@ class BrowserTab(QWidget):
             status_bar.clearMessage()
 
     def certificate_error(self, error: QWebEngineCertificateError):
+        error.rejectCertificate()
         url = error.url()
         logging.getLogger(__name__).warning(
             "TLS certificate rejected: host=%s error=%s main_frame=%s description=%s",
@@ -576,3 +647,24 @@ class BrowserTab(QWidget):
                 "Güvenli bağlantı engellendi",
                 f"{url.host()} sitesinin sertifikası doğrulanamadı. Güvenliğiniz için sayfa açılmadı.\n\n{error.description()}",
             )
+
+    def feature_permission_requested(self, security_origin: QUrl, feature):
+        import html
+
+        page = self.browser.page()
+        origin_text = html.escape(security_origin.host() or security_origin.toString() or "Bu sayfa")
+        label = permission_label(feature)
+        from PyQt6.QtWidgets import QMessageBox
+        answer = QMessageBox.question(
+            self.window(),
+            "Site izni isteği",
+            f"<b>{origin_text}</b> sitesi şu izni istiyor:<br><br>• {label}<br><br>İzin verilsin mi?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        policy = (
+            QWebEnginePage.PermissionPolicy.PermissionGrantedByUser
+            if answer == QMessageBox.StandardButton.Yes
+            else QWebEnginePage.PermissionPolicy.PermissionDeniedByUser
+        )
+        page.setFeaturePermission(security_origin, feature, policy)

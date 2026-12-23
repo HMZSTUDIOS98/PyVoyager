@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PyVoyager Eklenti Mağazası</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a class="brand" href="./"><img class="logo" src="logo.svg" alt=""> PyVoyager <small>Store</small></a><a class="publish-link" href="publish.html">Eklenti yayımla</a></header>
+<main>
+<section class="hero"><div class="eyebrow">PYVOYAGER STORE</div><h1>Tarayıcını kişiselleştir.</h1><p>Eklentileri keşfet, kategorileri incele ve sana uygun araçları bul.</p>
+<input id="search" type="search" placeholder="Eklenti ara…" aria-label="Eklenti ara"></section>
+<nav id="filters" aria-label="Kategoriler"></nav>
+<section><div class="heading"><h2>Eklentileri keşfet</h2><span id="count"></span></div>
+<p class="note">Bu sayfadaki kartlar tasarım amaçlı örneklerdir.</p>
+<div id="cards" class="grid"></div></section>
+</main>
+<dialog id="detail"><button id="close" aria-label="Kapat">×</button><div id="detailContent"></div></dialog>
+<footer>PyVoyager Store · Topluluk mağazası önizlemesi</footer>
+<script src="catalog.js"></script>
+<script src="icons.js"></script>
+<script src="app.js"></script>
+</body></html>

@@ -1,14 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 from pathlib import Path
+import imageio_ffmpeg
 
 
 project_dir = Path(SPECPATH)
+binaries = [(imageio_ffmpeg.get_ffmpeg_exe(), "imageio_ffmpeg/binaries")]
+wv2_loader = project_dir / "pyvoyager" / "bin" / "WebView2Loader.dll"
+if wv2_loader.is_file():
+    binaries.append((str(wv2_loader), "."))
 
 a = Analysis(
     [str(project_dir / "pyvoyager" / "__main__.py")],
     pathex=[str(project_dir)],
-    binaries=[],
+    binaries=binaries,
     datas=[(str(project_dir / "pyvoyager" / "assets"), "pyvoyager/assets")],
     hiddenimports=[],
     hookspath=[],

@@ -1,3 +1,5 @@
 PyQt6
 PyQt6-WebEngine
 websocket-client
+yt-dlp
+imageio-ffmpeg

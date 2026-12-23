@@ -1,21 +1,16 @@
-import io
 import json
 import logging
 import os
-import re
-import struct
-import urllib.request
-import zipfile
+import uuid
 
-from PyQt6.QtCore import QPoint, QSize, Qt, QThread, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QIcon, QPixmap
+from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtGui import QFont, QPixmap
 from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -27,21 +22,6 @@ from ..core import runtime
 from ..ui.icons import icon as voyager_icon
 
 logger = logging.getLogger(__name__)
-
-WEBSTORE_URL_PATTERN = re.compile(
-    r"(?:chromewebstore\.google\.com|chrome\.google\.com/webstore)/detail/(?:[^/]+/)?([a-z]{32})",
-    re.IGNORECASE,
-)
-
-
-def extract_webstore_id(url_or_id: str) -> str:
-    url_or_id = url_or_id.strip()
-    match = WEBSTORE_URL_PATTERN.search(url_or_id)
-    if match:
-        return match.group(1).lower()
-    if re.fullmatch(r"[a-z]{32}", url_or_id, re.IGNORECASE):
-        return url_or_id.lower()
-    return ""
 
 
 def resolve_manifest_string(text: str, extension_dir: str) -> str:
@@ -62,91 +42,6 @@ def resolve_manifest_string(text: str, extension_dir: str) -> str:
             except Exception:
                 pass
     return text
-
-
-def download_and_extract_crx(ext_id: str, dest_dir: str) -> dict:
-    url = (
-        "https://clients2.google.com/service/update2/crx"
-        "?response=redirect&os=win&arch=x86-64&os_arch=x86-64&nacl_arch=x86-64"
-        "&prod=chromecrx&prodchannel=&prodversion=130.0.0.0&lang=tr&acceptformat=crx3"
-        f"&x=id%3D{ext_id}%26installsource%3Dondemand%26uc"
-    )
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
-        )
-    }
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = resp.read()
-
-    if len(data) < 16:
-        raise ValueError("Google sunucularından geçersiz veya boş veri alındı.")
-
-    magic, version, header_len = struct.unpack("<4sII", data[:12])
-    if magic != b"Cr24":
-        raise ValueError("İndirilen dosya geçerli bir Chrome CRX paketi değil.")
-
-    zip_bytes = data[12 + header_len :]
-    os.makedirs(dest_dir, exist_ok=True)
-    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
-        root = os.path.realpath(dest_dir)
-        for member in z.infolist():
-            target = os.path.realpath(os.path.join(root, member.filename))
-            if os.path.commonpath((root, target)) != root:
-                raise ValueError("Eklenti paketi geçersiz dosya yolu içeriyor.")
-        z.extractall(dest_dir)
-
-    manifest_path = os.path.join(dest_dir, "manifest.json")
-    if not os.path.exists(manifest_path):
-        raise FileNotFoundError("Eklenti içinde manifest.json bulunamadı.")
-
-    with open(manifest_path, "r", encoding="utf-8") as f:
-        manifest = json.load(f)
-
-    name = resolve_manifest_string(manifest.get("name", ext_id), dest_dir)
-    description = resolve_manifest_string(manifest.get("description", ""), dest_dir)
-    version_str = manifest.get("version", "1.0")
-
-    icons = manifest.get("icons", {})
-    icon_path = ""
-    if icons:
-        # Prefer highest resolution icon
-        best_size = max(int(s) for s in icons.keys() if s.isdigit())
-        best_icon_file = icons[str(best_size)]
-        potential_icon = os.path.join(dest_dir, best_icon_file)
-        if os.path.isfile(potential_icon):
-            icon_path = potential_icon
-
-    return {
-        "id": ext_id,
-        "name": name,
-        "version": version_str,
-        "description": description,
-        "path": dest_dir,
-        "icon_path": icon_path,
-        "permissions": manifest.get("permissions", []),
-        "host_permissions": manifest.get("host_permissions", []),
-        "enabled": True,
-    }
-
-
-class ExtensionInstallWorker(QThread):
-    finished = pyqtSignal(dict, str)  # (extension_info, error_message)
-
-    def __init__(self, ext_id: str, dest_dir: str, parent=None):
-        super().__init__(parent)
-        self.ext_id = ext_id
-        self.dest_dir = dest_dir
-
-    def run(self):
-        try:
-            info = download_and_extract_crx(self.ext_id, self.dest_dir)
-            self.finished.emit(info, "")
-        except Exception as e:
-            logger.exception("Eklenti indirme hatası: %s", e)
-            self.finished.emit({}, str(e))
 
 
 class ExtensionManager:
@@ -179,10 +74,11 @@ class ExtensionManager:
 
     def remove_extension(self, ext_id: str):
         if ext_id in self.extensions:
-            path = self.extensions[ext_id].get("path", "")
+            entry = self.extensions[ext_id]
+            path = entry.get("path", "")
             del self.extensions[ext_id]
             self.save_metadata()
-            if path and os.path.isdir(path):
+            if path and not entry.get("external", ext_id.startswith("local_")) and os.path.isdir(path):
                 try:
                     import shutil
                     shutil.rmtree(path, ignore_errors=True)
@@ -216,8 +112,6 @@ class ExtensionsDialog(QDialog):
         self.setStyleSheet(
             "QDialog { background: %(window)s; color: %(text)s; }"
             " QLabel { color: %(text)s; }"
-            " QLineEdit { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; "
-            " padding: 6px; border-radius: 4px; font-size: 13px; }"
             " QPushButton { background: %(raised)s; color: %(text)s; border: 1px solid %(border)s; "
             " padding: 6px 14px; border-radius: 4px; font-weight: bold; font-size: 12px; }"
             " QPushButton:hover { border-color: %(accent)s; }"
@@ -241,33 +135,12 @@ class ExtensionsDialog(QDialog):
 
         header_layout.addStretch()
 
-        store_btn = QPushButton("Chrome Web Mağazası'nı Aç")
-        store_btn.setIcon(voyager_icon("extensions", getattr(self.main_window, "theme", "dark"), accent=True))
-        store_btn.clicked.connect(self.open_chrome_webstore)
-        header_layout.addWidget(store_btn)
-
         unpacked_btn = QPushButton("Paketlenmemiş Eklenti Yükle")
         unpacked_btn.setIcon(voyager_icon("new_tab", getattr(self.main_window, "theme", "dark")))
         unpacked_btn.clicked.connect(self.load_unpacked_extension)
         header_layout.addWidget(unpacked_btn)
 
         main_layout.addLayout(header_layout)
-
-        # Quick install bar (URL or ID)
-        install_box = QHBoxLayout()
-        self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText(
-            "Chrome Web Mağazası eklenti bağlantısını veya 32 haneli eklenti ID'sini yapıştırın..."
-        )
-        self.url_input.returnPressed.connect(self.install_from_input)
-        install_box.addWidget(self.url_input)
-
-        install_btn = QPushButton("Kur")
-        install_btn.setIcon(voyager_icon("new_tab", getattr(self.main_window, "theme", "dark"), accent=True))
-        install_btn.setObjectName("primary")
-        install_btn.clicked.connect(self.install_from_input)
-        install_box.addWidget(install_btn)
-        main_layout.addLayout(install_box)
 
         # Scroll area for installed extensions
         self.scroll = QScrollArea()
@@ -294,7 +167,7 @@ class ExtensionsDialog(QDialog):
         if not extensions:
             empty_label = QLabel(
                 "Henüz hiçbir eklenti yüklenmedi.\n"
-                "Yukarıdaki arama çubuğundan veya Chrome Web Mağazası'ndan dilediğiniz eklentiyi yükleyebilirsiniz."
+                "Yukarıdaki \"Paketlenmemiş Eklenti Yükle\" düğmesiyle yerel bir eklenti yükleyebilirsiniz."
             )
             empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_label.setStyleSheet("color: #888; font-size: 13px; padding: 40px;")
@@ -373,117 +246,63 @@ class ExtensionsDialog(QDialog):
 
         return card
 
-    def open_chrome_webstore(self):
-        self.main_window.add_new_tab("https://chromewebstore.google.com")
-        self.close()
-
-    def install_from_input(self):
-        raw = self.url_input.text()
-        ext_id = extract_webstore_id(raw)
-        if not ext_id:
-            QMessageBox.warning(
-                self,
-                "Geçersiz Bağlantı veya ID",
-                "Lütfen geçerli bir Chrome Web Mağazası URL'si veya 32 karakterlik eklenti kimliği girin.",
-            )
+    def load_extension_info(self, info: dict):
+        """Register an extension after Qt reports a successful load."""
+        path = info["path"]
+        key = os.path.normcase(os.path.realpath(path))
+        if getattr(self, "_pending_extension_load", None):
+            QMessageBox.warning(self, "Eklenti", "Başka bir eklenti yükleniyor.")
             return
 
-        self.start_install(ext_id)
-
-    def start_install(self, ext_id: str):
-        dest_dir = self.ext_manager.get_extension_dir(ext_id)
-        self.url_input.setEnabled(False)
-
-        worker = ExtensionInstallWorker(ext_id, dest_dir, self)
-        worker.finished.connect(lambda info, err: self.on_install_finished(info, err, worker))
-        worker.start()
-
-    def on_install_finished(self, info: dict, error_msg: str, worker: QThread):
-        self.url_input.setEnabled(True)
-        self.url_input.clear()
-        if error_msg:
-            QMessageBox.critical(
-                self,
-                "Eklenti Kurulamadı",
-                f"Eklenti indirilirken hata oluştu:\n{error_msg}",
-            )
-            return
-
-        ext_id = info["id"]
-        dest_dir = info["path"]
-        permissions = info.get("permissions", [])
-        hosts = info.get("host_permissions", [])
-        requested = [str(item) for item in permissions + hosts]
-        if requested:
-            summary = "\n".join(f"• {item}" for item in requested[:20])
-            if len(requested) > 20:
-                summary += f"\n… ve {len(requested) - 20} izin daha"
-        else:
-            summary = "Manifest dosyasında özel izin belirtilmemiş."
-        answer = QMessageBox.warning(
-            self,
-            "Eklenti izinlerini incele",
-            f"{info['name']} eklentisi bu izinleri istiyor:\n\n{summary}\n\nYüklemeye devam edilsin mi? Eklentiler ziyaret ettiğiniz sayfalara erişebilir.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            import shutil
-            shutil.rmtree(dest_dir, ignore_errors=True)
-            return
-        self.ext_manager.register_extension(info)
-
-        # loadExtension is async — listen to loadFinished to get the ExtensionInfo object
-        # and call setExtensionEnabled with it (string ID not accepted)
-        def _on_load_finished(ext_info):
-            if ext_info.id() == ext_id:
-                try:
-                    self.qweb_ext_manager.setExtensionEnabled(ext_info, True)
-                    logger.info("Eklenti etkinleştirildi: %s", ext_info.name())
-                except Exception as e:
-                    logger.warning("setExtensionEnabled hatası: %s", e)
-                # Disconnect one-shot
-                try:
-                    self.qweb_ext_manager.loadFinished.disconnect(_on_load_finished)
-                except Exception:
-                    pass
-
-        self.qweb_ext_manager.loadFinished.connect(_on_load_finished)
-
-        try:
-            self.qweb_ext_manager.loadExtension(dest_dir)
-        except Exception as e:
-            logger.warning("loadExtension hatası: %s", e)
+        def finish(ext_info):
+            loaded_path = ext_info.path()
+            if loaded_path and os.path.normcase(os.path.realpath(loaded_path)) != key:
+                return
+            self.qweb_ext_manager.loadFinished.disconnect(finish)
+            self._pending_extension_load = None
+            if not ext_info.isLoaded():
+                QMessageBox.critical(self, "Eklenti yüklenemedi", str(ext_info.error()))
+                return
             try:
-                self.qweb_ext_manager.loadFinished.disconnect(_on_load_finished)
-            except Exception:
-                pass
+                self.qweb_ext_manager.setExtensionEnabled(ext_info, True)
+            except Exception as exc:
+                QMessageBox.critical(self, "Eklenti etkinleştirilemedi", str(exc))
+                return
+            self.ext_manager.register_extension(info)
+            self.refresh_list()
+            QMessageBox.information(self, "Eklenti yüklendi", f"{info['name']} eklentisi yüklendi.")
 
-        QMessageBox.information(
-            self,
-            "Kurulum Başarılı",
-            f"<b>{info['name']}</b> eklentisi kuruldu!\n"
-            "Eklentinin tam olarak aktif olması için tarayıcıyı yeniden başlatmanız gerekebilir.",
-        )
-        self.refresh_list()
+        self._pending_extension_load = finish
+        self.qweb_ext_manager.loadFinished.connect(finish)
+        try:
+            self.qweb_ext_manager.loadExtension(path)
+        except Exception as exc:
+            self.qweb_ext_manager.loadFinished.disconnect(finish)
+            self._pending_extension_load = None
+            QMessageBox.critical(self, "Eklenti yüklenemedi", str(exc))
 
     def _find_ext_info(self, ext_id: str):
         """Return the QWebEngineExtensionInfo object for a given ext_id, or None."""
+        info = self.ext_manager.extensions.get(ext_id, {})
+        path = info.get("path")
         for ext in self.qweb_ext_manager.extensions():
-            if ext.id() == ext_id:
+            if path and ext.path() and os.path.normcase(os.path.realpath(ext.path())) == os.path.normcase(os.path.realpath(path)):
                 return ext
         return None
 
     def toggle_extension(self, ext_id: str):
         current = self.ext_manager.extensions.get(ext_id, {}).get("enabled", True)
         new_state = not current
-        self.ext_manager.set_enabled(ext_id, new_state)
         ext_info = self._find_ext_info(ext_id)
-        if ext_info:
-            try:
-                self.qweb_ext_manager.setExtensionEnabled(ext_info, new_state)
-            except Exception as e:
-                logger.warning("setExtensionEnabled hatası: %s", e)
+        if not ext_info:
+            QMessageBox.warning(self, "Eklenti", "Eklenti tarayıcıda yüklü değil.")
+            return
+        try:
+            self.qweb_ext_manager.setExtensionEnabled(ext_info, new_state)
+        except Exception as e:
+            QMessageBox.warning(self, "Eklenti", str(e))
+            return
+        self.ext_manager.set_enabled(ext_id, new_state)
         self.refresh_list()
 
     def remove_extension(self, ext_id: str):
@@ -527,7 +346,7 @@ class ExtensionsDialog(QDialog):
             name = resolve_manifest_string(manifest.get("name", os.path.basename(folder)), folder)
             version_str = manifest.get("version", "1.0")
             desc = resolve_manifest_string(manifest.get("description", ""), folder)
-            ext_id = "local_" + re.sub(r"[^a-zA-Z0-9_]", "_", os.path.basename(folder))[:26]
+            ext_id = "local_" + uuid.uuid4().hex
 
             info = {
                 "id": ext_id,
@@ -535,6 +354,7 @@ class ExtensionsDialog(QDialog):
                 "version": version_str,
                 "description": desc,
                 "path": folder,
+                "external": True,
                 "icon_path": "",
                 "permissions": manifest.get("permissions", []),
                 "host_permissions": manifest.get("host_permissions", []),
@@ -550,26 +370,6 @@ class ExtensionsDialog(QDialog):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            self.ext_manager.register_extension(info)
-
-            def _on_unpacked_load(ext_info, _folder=folder):
-                try:
-                    self.qweb_ext_manager.loadFinished.disconnect(_on_unpacked_load)
-                except Exception:
-                    pass
-                try:
-                    self.qweb_ext_manager.setExtensionEnabled(ext_info, True)
-                except Exception as e:
-                    logger.warning("Paketlenmemiş eklenti enable hatası: %s", e)
-
-            self.qweb_ext_manager.loadFinished.connect(_on_unpacked_load)
-            self.qweb_ext_manager.loadExtension(folder)
-
-            QMessageBox.information(
-                self,
-                "Eklenti Yüklendi",
-                f"<b>{name}</b> yerel geliştirici moduyla başarıyla yüklendi!",
-            )
-            self.refresh_list()
+            self.load_extension_info(info)
         except Exception as e:
             QMessageBox.critical(self, "Yükleme Hatası", f"Eklenti yüklenirken hata oluştu:\n{e}")

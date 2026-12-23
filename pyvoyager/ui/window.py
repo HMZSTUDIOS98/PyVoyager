@@ -1,10 +1,12 @@
+import logging
 import os
 from urllib.parse import quote
 
 from PyQt6.QtCore import QProcess, QSettings, QSize, QStandardPaths, QTimer, Qt, QUrl
-from PyQt6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPalette
+from PyQt6.QtGui import QAction, QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
+    QDockWidget,
     QFileDialog,
     QMainWindow,
     QMessageBox,
@@ -24,19 +26,24 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEngineProfile, QWebEngineSettings
+from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile, QWebEngineSettings
+from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from ..core import runtime
+from ..core.engine import ENGINE_QT, resolve_engine_status
+from ..core.privacy import TrackerBlocker, apply_security_settings
 from ..core.updates import UpdateController
 from ..core.warp import launch_warp
-from .icons import icon as voyager_icon
+from .icons import SpawnLoadingIcon, icon as voyager_icon
 from ..extensions import ExtensionManager, ExtensionsDialog
 from .downloads import DownloadsBar
 from .settings_dialog import SettingsDialog
 from .tabs import BrowserTab, VoyagerTabWidget
+from .features import BrowserFeatures
+from .video_download import MergedVideoWorker, VideoFormatsWorker
 
 
-class PyVoyager(QMainWindow):
+class PyVoyager(BrowserFeatures, QMainWindow):
     def __init__(self, incognito=False):
         super().__init__()
         self.incognito = incognito
@@ -45,15 +52,22 @@ class PyVoyager(QMainWindow):
         self.setGeometry(100, 100, 1200, 800)
 
         self.settings = QSettings("PyVoyager", "PyVoyager")
+        self.profile_dir = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.AppDataLocation
+        )
+        if not incognito:
+            os.makedirs(self.profile_dir, exist_ok=True)
         self._closed_tabs = []
         self._private_windows = []
+        self._child_windows = []
+        self._devtools_dock = None
+        self._devtools_view = None
         default_download_directory = QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.DownloadLocation
         )
         self.homepage = str(self.settings.value("homepage", "https://www.google.com"))
-        self.search_engine = str(self.settings.value(
-            "search_engine", "https://www.google.com/search?q={query}"
-        ))
+        self.search_engine = "https://www.google.com/search?q={query}"
+        self.settings.setValue("search_engine", self.search_engine)
         self.download_directory = str(self.settings.value(
             "download_directory", default_download_directory
         ))
@@ -68,8 +82,18 @@ class PyVoyager(QMainWindow):
             "use_idm", os.path.isfile(default_idm_executable), type=bool
         )
         self.theme = str(self.settings.value("theme", "dark"))
+        if not runtime.valid_theme(self.theme):
+            self.theme = str(self.settings.value("appearance/pre_spectre_theme", "dark"))
+            if self.theme == "spectre" or not runtime.valid_theme(self.theme):
+                self.theme = "dark"
+            self.settings.setValue("theme", self.theme)
         self.restore_tabs = self.settings.value("session/restore_tabs", True, type=bool)
         self.force_dark_pages = self.settings.value("appearance/force_dark_pages", False, type=bool)
+        self.block_trackers = self.settings.value("privacy/block_trackers", True, type=bool)
+        self.engine_backend = str(self.settings.value("engine/backend", ENGINE_QT))
+        self.engine_status = resolve_engine_status(self.engine_backend)
+        self._fullscreen_tab = None
+        self._pre_fullscreen_maximized = False
         self._color_scheme_worker = None
         self._cdp_connections = {}
         self._pending_color_scheme = None
@@ -101,13 +125,10 @@ class PyVoyager(QMainWindow):
             QWebEngineSettings.WebAttribute.ForceDarkMode,
             self.force_dark_pages,
         )
-
-        # Chrome Web Mağazası'nın "Chrome'a geçin" uyarısını engellemek için User-Agent ayarı
-        current_ua = self.web_profile.httpUserAgent()
-        chrome_ua = current_ua.replace("PyVoyager", "").strip()
-        if "Chrome/" not in chrome_ua:
-            chrome_ua += " Chrome/120.0.0.0 Safari/537.36"
-        self.web_profile.setHttpUserAgent(chrome_ua)
+        apply_security_settings(self.web_profile)
+        # Keep the interceptor owned by web_profile so it outlives the window.
+        self._tracker_blocker = TrackerBlocker(enabled=self.block_trackers, parent=self.web_profile)
+        self.web_profile.setUrlRequestInterceptor(self._tracker_blocker)
 
         # Extension manager — loads and re-enables previously installed extensions
         _ext_storage = os.path.join(
@@ -116,18 +137,20 @@ class PyVoyager(QMainWindow):
         )
         self.extension_manager = ExtensionManager(_ext_storage)
         _qem = None if incognito else self.web_profile.extensionManager()
-        # Build a lookup of which ext_ids should be enabled after load
-        _should_enable = {
-            ext_id for ext_id, ext in self.extension_manager.extensions.items()
-            if ext.get("enabled", True)
+        # Qt identifies extensions independently of our saved metadata.
+        _extension_states = {
+            os.path.normcase(os.path.realpath(ext["path"])): ext.get("enabled", True)
+            for ext in self.extension_manager.extensions.values() if ext.get("path")
         }
 
         def _on_startup_load(ext_info):
-            if ext_info.id() in _should_enable:
+            path = ext_info.path()
+            key = os.path.normcase(os.path.realpath(path)) if path else ""
+            if ext_info.isLoaded() and key in _extension_states:
                 try:
-                    _qem.setExtensionEnabled(ext_info, True)
-                except Exception:
-                    pass
+                    _qem.setExtensionEnabled(ext_info, _extension_states[key])
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Eklenti durumu uygulanamadı: %s", exc)
 
         if _qem is not None:
             _qem.loadFinished.connect(_on_startup_load)
@@ -199,16 +222,44 @@ class PyVoyager(QMainWindow):
         self.setStatusBar(self.status)
 
         self.init_ui()
+        self._extension_actions = []
+        self._extension_popup = None
+        if _qem is not None:
+            _qem.loadFinished.connect(lambda *_: QTimer.singleShot(0, self.refresh_extension_actions))
+            _qem.unloadFinished.connect(lambda *_: self.refresh_extension_actions())
+            self.refresh_extension_actions()
+        self.setup_features()
         self.apply_interface_theme()
-        session = (
-            self.settings.value("session/tabs", [], type=list)
-            if not incognito and self.restore_tabs else []
-        )
-        session = [url for url in session if isinstance(url, str) and url.startswith(("http://", "https://"))]
-        if session:
-            for url in session:
-                self.add_new_tab(url, background=True)
-            self.tabs.setCurrentIndex(0)
+        self._theme_season_timer = QTimer(self)
+        self._theme_season_timer.setInterval(60_000)
+        self._theme_season_timer.timeout.connect(self.check_theme_season)
+        self._theme_season_timer.start()
+        import json
+        session = []
+        if not incognito and self.restore_tabs:
+            try:
+                records = json.loads(str(self.settings.value("session/records", "null")))
+            except (ValueError, TypeError):
+                records = None
+            if isinstance(records, list):
+                session = records
+            else:
+                session = [{"url": url} for url in self.settings.value("session/tabs", [], type=list)]
+        restored = []
+        for record in session:
+            if not isinstance(record, dict):
+                continue
+            url = record.get("url", "")
+            if not isinstance(url, str) or (url and not url.startswith(("http://", "https://"))):
+                continue
+            self.add_new_tab(url or None, background=True)
+            tab = self.tabs.widget(self.tabs.count() - 1)
+            tab.group_name = str(record.get("group", ""))
+            restored.append(self.tabs.count() - 1)
+        if restored:
+            self.refresh_groups()
+            selected = self.settings.value("session/selected", 0, type=int)
+            self.tabs.setCurrentIndex(restored[max(0, min(selected, len(restored) - 1))])
         else:
             self.add_new_tab()
 
@@ -256,7 +307,16 @@ class PyVoyager(QMainWindow):
         self.url_bar.setPlaceholderText("Ara veya web adresi gir")
         self.url_bar.setMinimumWidth(320)
         self.url_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._url_security_action = self.url_bar.addAction(
+            voyager_icon("search", self.theme),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
+        self._url_security_action.setToolTip("Yeni sekme veya arama")
         self._address_action = self.toolbar.addWidget(self.url_bar)
+        self._fullscreen_escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self._fullscreen_escape.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._fullscreen_escape.activated.connect(self.handle_escape)
+        self._shortcuts = []
 
         add_toolbar_action(
             "bookmark", "Yer imlerine ekle",
@@ -333,13 +393,83 @@ class PyVoyager(QMainWindow):
         self._toolbar_actions["more"] = more_action
         more_action.setVisible(self.settings.value("toolbar/more", True, type=bool))
         self._more_button = more_button
+        self.incognito_badge = None
+        if self.incognito:
+            badge = QLabel("Gizli", self.toolbar)
+            badge.setObjectName("incognitoBadge")
+            badge.setToolTip("Gizli pencere: tarama geçmişi ve çerezler kaydedilmez")
+            self.toolbar.addWidget(badge)
+            self.incognito_badge = badge
         self.restore_toolbar_order()
         self.more_menu.setIcon(voyager_icon("more", self.theme, accent=True))
         self._icon_actions["library"] = self.library_menu.menuAction()
         self._icon_actions["reopen"] = self.reopen_tab_action
         self._icon_actions["pin"] = self.pin_tab_action
         self._icon_actions["audio"] = self.audio_action
+        self.bookmarks_bar = QToolBar("Yer İmleri Çubuğu", self)
+        self.bookmarks_bar.setObjectName("bookmarksBar")
+        self.bookmarks_bar.setMovable(False)
+        self.bookmarks_bar.setFloatable(False)
+        self.bookmarks_bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.bookmarks_bar.setIconSize(QSize(14, 14))
+        self.bookmarks_bar.setVisible(self.settings.value("toolbar/bookmarks_bar", False, type=bool))
         self.tabs.set_toolbar(self.toolbar)
+        self.tabs._layout.insertWidget(2, self.bookmarks_bar)
+        self.refresh_bookmarks_bar()
+        self.setup_browser_shortcuts()
+
+    def setup_browser_shortcuts(self):
+        """Register standard Chrome-style browser keyboard shortcuts."""
+        def bind(sequence, callback):
+            shortcut = QShortcut(QKeySequence(sequence), self)
+            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            shortcut.activated.connect(callback)
+            self._shortcuts.append(shortcut)
+            return shortcut
+
+        # Refresh / Hard refresh
+        bind(Qt.Key.Key_F5, self.refresh_page)
+        bind("Ctrl+R", self.refresh_page)
+        bind("Ctrl+F5", self.hard_refresh_page)
+        bind("Ctrl+Shift+R", self.hard_refresh_page)
+
+        # Fullscreen
+        bind(Qt.Key.Key_F11, self.toggle_fullscreen)
+
+        # Address bar & navigation
+        bind("Ctrl+L", self.focus_address_bar)
+        bind("Alt+D", self.focus_address_bar)
+        bind(Qt.Key.Key_F6, self.focus_address_bar)
+        bind("Alt+Left", self.go_back)
+        bind("Alt+Right", self.go_forward)
+        bind("Alt+Home", self.navigate_home)
+
+        # Tabs & windows
+        bind("Ctrl+W", lambda: self.close_tab(self.tabs.currentIndex()))
+        bind("Ctrl+F4", lambda: self.close_tab(self.tabs.currentIndex()))
+        bind("Ctrl+Shift+T", self.reopen_last_tab)
+        bind("Ctrl+N", self.open_new_window)
+        bind("Ctrl+Shift+N", self.open_private_window)
+        bind("Ctrl+Tab", lambda: self.switch_tab(1))
+        bind("Ctrl+PgDown", lambda: self.switch_tab(1))
+        bind("Ctrl+Shift+Tab", lambda: self.switch_tab(-1))
+        bind("Ctrl+PgUp", lambda: self.switch_tab(-1))
+        for number in range(1, 9):
+            bind(f"Ctrl+{number}", lambda n=number: self.select_tab_number(n))
+        bind("Ctrl+9", lambda: self.select_tab_number(9))
+
+        # Tools & developer shortcuts
+        bind("Ctrl+J", self.toggle_downloads_panel)
+        bind("Ctrl+H", self.show_history)
+        bind("Ctrl+D", lambda: self.save_library_entry("bookmarks"))
+        bind("Ctrl+Shift+B", self.toggle_bookmarks_bar)
+        bind("Ctrl+S", self.save_page)
+        bind("Ctrl+P", self.print_page)
+        bind("Ctrl+U", self.view_page_source)
+        bind(Qt.Key.Key_F12, self.toggle_devtools)
+        bind("Ctrl+Shift+I", self.toggle_devtools)
+        bind("Ctrl+Shift+Delete", self.clear_browsing_data)
+        bind("Ctrl+,", self.open_settings)
 
     def show_toolbar_context_menu(self, position):
         menu = QMenu(self)
@@ -464,6 +594,11 @@ class PyVoyager(QMainWindow):
         self.history_menu.setIcon(voyager_icon("history", self.theme))
         self.reading_menu.setIcon(voyager_icon("reading", self.theme))
         self._more_button.setIcon(voyager_icon("more", self.theme, accent=True))
+        current_tab = self.tabs.currentWidget()
+        if current_tab and hasattr(current_tab, "browser"):
+            self._update_url_security_indicator(current_tab.browser.url())
+        if hasattr(self, "bookmarks_bar"):
+            self.refresh_bookmarks_bar()
         self.refresh_library_menus()
 
     def open_warp(self):
@@ -481,19 +616,55 @@ class PyVoyager(QMainWindow):
             return
         dialog = ExtensionsDialog(self, self)
         dialog.exec()
+        self.refresh_extension_actions()
 
-    def _install_webstore_extension(self, ext_id: str):
-        """Chrome Web Store sayfasındaki 'PyVoyager'a Ekle' butonuna basılınca çağrılır."""
+    def refresh_extension_actions(self):
         if self.incognito:
-            QMessageBox.information(self, "Gizli pencere", "Gizli pencerede eklenti kurulumu desteklenmiyor.")
             return
-        dialog = ExtensionsDialog(self, self)
-        dialog.show()
-        try:
-            dialog.url_input.setText(ext_id)
-            dialog.start_install(ext_id)
-        except Exception:
-            pass  # diyalog yine de açık kalır, kullanıcı manuel devam edebilir
+        for action in self._extension_actions:
+            self.toolbar.removeAction(action)
+            action.deleteLater()
+        self._extension_actions.clear()
+        manager = self.web_profile.extensionManager()
+        for extension in manager.extensions():
+            url = extension.actionPopupUrl()
+            if not extension.isLoaded() or not extension.isEnabled() or not url.isValid() or url.isEmpty():
+                continue
+            action = QAction(voyager_icon("extensions", self.theme), extension.name(), self)
+            action.setToolTip(extension.name())
+            action.triggered.connect(
+                lambda _checked=False, target=QUrl(url), button=action: self.show_extension_popup(target, button)
+            )
+            self.toolbar.insertAction(self._toolbar_actions["extensions"], action)
+            self._extension_actions.append(action)
+
+    def show_extension_popup(self, url, action):
+        if self._extension_popup is not None:
+            self._extension_popup.close()
+        popup = QWidget(self, Qt.WindowType.Popup)
+        popup.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        popup.setWindowTitle(action.text())
+        layout = QVBoxLayout(popup)
+        layout.setContentsMargins(0, 0, 0, 0)
+        view = QWebEngineView(popup)
+        view.setPage(QWebEnginePage(self.web_profile, view))
+        layout.addWidget(view)
+        popup.resize(380, 480)
+        button = self.toolbar.widgetForAction(action)
+        if button:
+            anchor = button.mapToGlobal(button.rect().bottomRight())
+            screen = button.screen().availableGeometry()
+            x = max(screen.left(), min(anchor.x() - popup.width(), screen.right() - popup.width() + 1))
+            y = max(screen.top(), min(anchor.y(), screen.bottom() - popup.height() + 1))
+            popup.move(x, y)
+        self._extension_popup = popup
+        popup.destroyed.connect(lambda *_: self.clear_extension_popup(popup))
+        view.setUrl(url)
+        popup.show()
+
+    def clear_extension_popup(self, popup):
+        if self._extension_popup is popup:
+            self._extension_popup = None
 
     def open_settings(self):
         dialog = SettingsDialog(
@@ -506,6 +677,8 @@ class PyVoyager(QMainWindow):
             self.idm_executable,
             restore_tabs=self.restore_tabs,
             force_dark_pages=self.force_dark_pages,
+            block_trackers=self.block_trackers,
+            engine_backend=self.engine_backend,
             parent=self,
         )
         result = dialog.exec()
@@ -538,9 +711,17 @@ class PyVoyager(QMainWindow):
         self.search_engine = dialog.search_engine_combo.currentData()
         self.download_directory = download_directory
         self.ask_download_location = dialog.ask_download_location_check.isChecked()
-        self.theme = dialog.theme_combo.currentData()
+        chosen_theme = dialog.theme_combo.currentData()
+        if not runtime.valid_theme(chosen_theme):
+            chosen_theme = self.theme
+        if chosen_theme == "spectre" and self.theme != "spectre":
+            self.settings.setValue("appearance/pre_spectre_theme", self.theme)
+        self.theme = chosen_theme
         self.restore_tabs = dialog.restore_tabs_check.isChecked()
         self.force_dark_pages = dialog.force_dark_pages_check.isChecked()
+        self.block_trackers = dialog.block_trackers_check.isChecked()
+        self.engine_backend = dialog.engine_combo.currentData()
+        self.engine_status = resolve_engine_status(self.engine_backend)
         self.use_idm = use_idm
         self.idm_executable = idm_executable
         self.settings.setValue("homepage", self.homepage)
@@ -548,20 +729,39 @@ class PyVoyager(QMainWindow):
         self.settings.setValue("download_directory", self.download_directory)
         self.settings.setValue("ask_download_location", self.ask_download_location)
         self.settings.setValue("theme", self.theme)
+        loading_art = dialog.loading_art_combo.currentData()
+        loading_speed = dialog.loading_speed_combo.currentData()
+        self.settings.setValue("appearance/loading_art", loading_art)
+        self.settings.setValue("appearance/loading_speed", loading_speed)
+        for index in range(self.tabs.count()):
+            tab = self.tabs.widget(index)
+            if hasattr(tab, "loading_icon"):
+                tab.loading_icon.set_art(loading_art)
+                tab.loading_icon.set_speed(loading_speed)
+        for item in self.downloads_panel.downloads:
+            item.spinner.set_art(loading_art)
+            item.spinner.set_speed_mode(loading_speed)
         self.settings.setValue("session/restore_tabs", self.restore_tabs)
         self.settings.setValue("appearance/force_dark_pages", self.force_dark_pages)
+        self.settings.setValue("privacy/block_trackers", self.block_trackers)
+        self.settings.setValue("engine/backend", self.engine_backend)
         self.settings.setValue("use_idm", self.use_idm)
         self.settings.setValue("idm_executable", self.idm_executable)
         if not self.restore_tabs:
             self.settings.remove("session/tabs")
+            self.settings.remove("session/records")
+            self.settings.remove("session/selected")
         self.web_profile.settings().setAttribute(
             QWebEngineSettings.WebAttribute.ForceDarkMode,
             self.force_dark_pages,
         )
+        self._tracker_blocker.set_enabled(self.block_trackers)
         self.apply_interface_theme()
         for private_window in list(self._private_windows):
             private_window.theme = self.theme
             private_window.force_dark_pages = self.force_dark_pages
+            private_window.block_trackers = self.block_trackers
+            private_window._tracker_blocker.set_enabled(self.block_trackers)
             private_window.web_profile.settings().setAttribute(
                 QWebEngineSettings.WebAttribute.ForceDarkMode,
                 self.force_dark_pages,
@@ -652,8 +852,28 @@ class PyVoyager(QMainWindow):
     def handle_update_check_failed(self, message):
         self.status.showMessage(f"Güncelleme denetlenemedi: {message}", 8000)
 
+    def check_theme_season(self):
+        if self.theme != "spectre" or runtime.spectre_available():
+            return
+        previous = str(self.settings.value("appearance/pre_spectre_theme", "dark"))
+        self.theme = previous if previous != "spectre" and runtime.valid_theme(previous) else "dark"
+        self.settings.setValue("theme", self.theme)
+        self.apply_interface_theme()
+
     def apply_interface_theme(self):
-        colors = runtime.THEME_COLORS.get(self.theme, runtime.THEME_COLORS["dark"])
+        if self.incognito:
+            colors = {
+                "window": "#14161F",
+                "surface": "#1D202C",
+                "raised": "#282C3C",
+                "text": "#E7EAF6",
+                "muted": "#9CA6C4",
+                "border": "#353B52",
+                "accent": "#A78BFA",
+                "selected_text": "#14161F",
+            }
+        else:
+            colors = runtime.THEME_COLORS.get(self.theme, runtime.THEME_COLORS["dark"])
         self.refresh_toolbar_icons()
         palette = QPalette()
         palette.setColor(QPalette.ColorRole.Window, QColor(colors["window"]))
@@ -704,17 +924,53 @@ class PyVoyager(QMainWindow):
                 " color: %(text)s;"
                 " border: 1px solid %(border)s;"
                 " padding: 4px;"
-                "}" % colors
+                "}"
+                " QDialog, QMessageBox { background: %(window)s; color: %(text)s; }"
+                " QDialog QLabel, QDialog QCheckBox, QDialog QRadioButton,"
+                " QDialog QGroupBox { color: %(text)s; }"
+                " QDialog QPushButton, QDialog QToolButton { background: %(raised)s;"
+                " color: %(text)s; border: 1px solid %(border)s; border-radius: 7px;"
+                " padding: 7px 12px; }"
+                " QDialog QPushButton:hover, QDialog QToolButton:hover { border-color: %(accent)s; }"
+                " QDialog QPushButton:pressed { background: %(surface)s; }"
+                " QDialog QPushButton:disabled { color: %(muted)s; }"
+                " QDialog QLineEdit, QDialog QTextEdit, QDialog QTextBrowser,"
+                " QDialog QListWidget, QDialog QComboBox, QDialog QSpinBox {"
+                " background: %(surface)s; color: %(text)s; border: 1px solid %(border)s;"
+                " selection-background-color: %(accent)s; selection-color: %(selected_text)s;"
+                " border-radius: 5px; padding: 5px; }"
+                " QDialog QCheckBox::indicator { width: 15px; height: 15px;"
+                " border: 1px solid %(border)s; background: %(surface)s; border-radius: 3px; }"
+                " QDialog QCheckBox::indicator:checked { background: %(accent)s; }"
+                " QDockWidget { background: %(window)s; color: %(text)s; }"
+                " QDockWidget::title { background: %(surface)s; color: %(text)s; padding: 9px; }"
+                " QDockWidget QWidget { color: %(text)s; }"
+                " QDockWidget QTextEdit, QDockWidget QLineEdit { background: %(surface)s;"
+                " color: %(text)s; border: 1px solid %(border)s; border-radius: 10px; padding: 8px;"
+                " selection-background-color: %(accent)s; selection-color: %(selected_text)s; }"
+                " QDockWidget QPushButton { background: %(raised)s; color: %(text)s;"
+                " border: 1px solid %(border)s; border-radius: 10px; padding: 8px 12px; }"
+                " QDockWidget QPushButton:hover { border-color: %(accent)s; }" % colors
             )
 
         self.toolbar.setStyleSheet(
-            "QToolBar { background: %(window)s; border: none; spacing: 6px; padding: 4px 8px; }"
-            " QToolButton { color: %(text)s; padding: 6px; border-radius: 6px; }"
-            " QToolButton:hover { background: %(raised)s; }" % colors
+            "QToolBar { background: %(surface)s; border: none; spacing: 8px; padding: 6px 12px; }"
+            " QToolButton { color: %(text)s; padding: 7px; border: 1px solid transparent; border-radius: 10px; }"
+            " QToolButton:hover { background: %(raised)s; border-color: %(border)s; }"
+            " QToolButton:pressed { background: %(window)s; }"
+            " QLabel#incognitoBadge { background: %(raised)s; color: %(accent)s; border: 1px solid %(border)s;"
+            " border-radius: 10px; padding: 4px 10px; font-weight: 600; font-size: 12px; }" % colors
         )
+        if hasattr(self, "bookmarks_bar"):
+            self.bookmarks_bar.setStyleSheet(
+                "QToolBar#bookmarksBar { background: %(surface)s; border-bottom: 1px solid %(border)s; spacing: 4px; padding: 2px 12px; }"
+                " QToolButton { color: %(text)s; padding: 3px 8px; border-radius: 6px; font-size: 12px; }"
+                " QToolButton:hover { background: %(raised)s; }" % colors
+            )
         self.url_bar.setStyleSheet(
-            "background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; "
-            "padding: 7px 12px; border-radius: 9px; min-height: 20px;" % colors
+            "QLineEdit { background: %(window)s; color: %(text)s; border: 1px solid %(border)s; "
+            "padding: 8px 16px; border-radius: 15px; min-height: 20px; }"
+            " QLineEdit:focus { border-color: %(accent)s; }" % colors
         )
         self.update_notice.setStyleSheet(
             "QFrame#updateNotice { background: %(raised)s; border-bottom: 1px solid %(border)s; }"
@@ -737,8 +993,8 @@ class PyVoyager(QMainWindow):
             " QWidget#browserTabs QWidget#tabHeader { background: %(window)s; }"
             " QWidget#browserTabs QTabBar::tab {"
             " background: %(window)s; color: %(muted)s; border: 1px solid transparent;"
-            " border-bottom: 2px solid transparent; border-top-left-radius: 8px;"
-            " border-top-right-radius: 8px; padding: 7px 12px; margin: 3px 2px 0 2px; }"
+            " border-bottom: 2px solid transparent; border-top-left-radius: 12px;"
+            " border-top-right-radius: 12px; padding: 8px 14px; margin: 5px 3px 0 3px; }"
             " QWidget#browserTabs QTabBar::tab:hover {"
             " background: %(surface)s; color: %(text)s; }"
             " QWidget#browserTabs QTabBar::tab:selected {"
@@ -755,31 +1011,90 @@ class PyVoyager(QMainWindow):
             " QWidget#browserTabs QToolButton#tabCloseButton:hover {"
             " color: %(text)s; background: %(raised)s; }" % colors
         )
+        header = self.tabs.findChild(QWidget, "tabHeader")
+        if header is not None:
+            header.setProperty("themeName", self.theme)
+            header.update()
+        if self.theme == "forsaken":
+            self.toolbar.setStyleSheet("""
+                QToolBar { background: #211A1C; border: none;
+                    border-bottom: 1px solid #61383D; padding: 7px 12px; spacing: 5px; }
+                QToolButton { color: #E9D9D5; background: transparent;
+                    border: 1px solid transparent; border-radius: 3px; padding: 7px; }
+                QToolButton:hover { background: #3C292D; border-color: #754149; }
+                QToolButton:pressed { background: #5B3036; }
+            """)
+            self.url_bar.setStyleSheet("""
+                QLineEdit { background: #141113; color: #F8E9E3;
+                    border: 1px solid #60373C; border-left: 3px solid #C65C57;
+                    border-radius: 3px; padding: 8px 14px; min-height: 20px;
+                    selection-background-color: #A34545; selection-color: white; }
+                QLineEdit:focus { border-color: #EF8272; }
+            """)
+            self.tabs.setStyleSheet("""
+                QWidget#browserTabs { background: #100E10; }
+                QWidget#tabHeader { background: transparent; }
+                QTabBar::tab { background: #21191B; color: #B89B99;
+                    border: 1px solid #3C292C; border-top: 2px solid #543337;
+                    border-radius: 3px; padding: 8px 14px; margin: 5px 3px 0 3px; }
+                QTabBar::tab:hover { background: #382528; color: #F4DFD8; }
+                QTabBar::tab:selected { background: #302124; color: #FFF0E8;
+                    border: 1px solid #704047; border-top: 2px solid #EA796B; }
+                QToolButton#newTabCornerButton, QToolButton#tabCloseButton {
+                    color: #DEC2BB; background: transparent; border: 0; border-radius: 3px; }
+                QToolButton#newTabCornerButton:hover, QToolButton#tabCloseButton:hover {
+                    background: #503036; color: #FFFFFF; }
+            """)
         self.new_tab_corner_button.setIcon(voyager_icon("new_tab", self.theme))
         self.new_tab_corner_button.setIconSize(QSize(16, 16))
         for index in range(self.tabs.count()):
             tab = self.tabs.widget(index)
             if hasattr(tab, "browser"):
-                tab.browser.settings().setAttribute(
-                    QWebEngineSettings.WebAttribute.ForceDarkMode,
-                    self.force_dark_pages,
-                )
+                if hasattr(tab.browser, "settings"):
+                    tab.browser.settings().setAttribute(
+                        QWebEngineSettings.WebAttribute.ForceDarkMode,
+                        self.force_dark_pages,
+                    )
+                if tab.browser.title() == "Yeni sekme" and self.is_dashboard_url(tab.browser.url()):
+                    self.load_dashboard(tab.browser)
             if hasattr(tab, "set_theme"):
                 tab.set_theme(self.theme)
         self.schedule_page_color_scheme_sync()
 
     def add_new_tab(self, url=None, background=False):
-        browser_tab = BrowserTab(profile=self.web_profile, homepage=self.homepage)
-        browser_tab.browser.settings().setAttribute(
-            QWebEngineSettings.WebAttribute.ForceDarkMode,
-            self.force_dark_pages,
+        wv2_dir = os.path.join(self.profile_dir, "webview2") if not self.incognito else ""
+        browser_tab = BrowserTab(
+            profile=self.web_profile,
+            homepage=self.homepage,
+            engine=self.engine_status.active,
+            user_data_dir=wv2_dir,
+            incognito=self.incognito,
         )
+        if hasattr(browser_tab.browser, "settings"):
+            browser_tab.browser.settings().setAttribute(
+                QWebEngineSettings.WebAttribute.ForceDarkMode,
+                self.force_dark_pages,
+            )
         if url:
             browser_tab.browser.setUrl(QUrl(url))
         browser_tab.display_title = "Yeni Sekme"
+        def restore_zoom(changed_url):
+            host = changed_url.host().lower()
+            if host and not self.incognito:
+                try:
+                    browser_tab.browser.setZoomFactor(float(self.settings.value("zoom/" + host, 1.0)))
+                except (TypeError, ValueError):
+                    browser_tab.browser.setZoomFactor(1.0)
+        browser_tab.browser.urlChanged.connect(restore_zoom)
+        if hasattr(browser_tab.browser, "page"):
+            browser_tab.browser.page().findTextFinished.connect(
+                lambda result, view=browser_tab.browser: self.update_find_result(result, view)
+            )
         index = self.tabs.addTab(browser_tab, browser_tab.display_title)
         self.tabs.set_pinned(index, False)
         self.tabs.setTabToolTip(index, browser_tab.display_title)
+        if not url:
+            self.load_dashboard(browser_tab.browser)
         if not background:
             self.tabs.setCurrentIndex(index)
         browser_tab.browser.urlChanged.connect(
@@ -789,16 +1104,18 @@ class PyVoyager(QMainWindow):
         browser_tab.browser.titleChanged.connect(
             lambda title, tab=browser_tab: self.update_tab_title(tab, title)
         )
-        browser_tab.browser.iconChanged.connect(
-            lambda icon, tab=browser_tab: self.update_tab_icon(tab, icon)
+        browser_tab.loading_icon = SpawnLoadingIcon(
+            lambda icon, tab=browser_tab: self.update_tab_icon(tab, icon), browser_tab
         )
+        browser_tab.browser.loadStarted.connect(browser_tab.loading_icon.start)
+        browser_tab.browser.loadFinished.connect(lambda _ok, loader=browser_tab.loading_icon: loader.finish())
+        browser_tab.browser.iconChanged.connect(browser_tab.loading_icon.set_site_icon)
         browser_tab.browser.urlChanged.connect(lambda url, tab=browser_tab: self.record_history(tab, url))
-        browser_tab.browser.page().audioMutedChanged.connect(lambda muted, tab=browser_tab: self.refresh_tab_audio(tab))
-        # Wire Chrome Web Store install button → PyVoyager extension installer
-        if self.incognito:
-            browser_tab.ws_banner.hide_banner()
-        else:
-            browser_tab.webstore_install_requested.connect(self._install_webstore_extension)
+        if hasattr(browser_tab.browser, "page"):
+            browser_tab.browser.page().audioMutedChanged.connect(lambda muted, tab=browser_tab: self.refresh_tab_audio(tab))
+        browser_tab.fullscreen_requested.connect(
+            lambda request, tab=browser_tab: self.handle_fullscreen_request(request, tab)
+        )
         self.schedule_page_color_scheme_sync()
         return browser_tab
 
@@ -812,7 +1129,7 @@ class PyVoyager(QMainWindow):
             QWebEngineSettings.WebAttribute.ForceDarkMode,
             self.force_dark_pages,
         )
-        color_scheme = "dark" if self.theme == "dark" else "light"
+        color_scheme = "light" if self.theme == "light" else "dark"
         if self._color_scheme_worker and self._color_scheme_worker.isRunning():
             self._pending_color_scheme = color_scheme
             return
@@ -870,25 +1187,255 @@ class PyVoyager(QMainWindow):
                     self.reopen_tab_action.setEnabled(True)
             self.tabs.removeTab(index)
             if widget:
+                if hasattr(widget, "dispose"):
+                    widget.dispose()
                 widget.deleteLater()
             self.schedule_page_color_scheme_sync()
         if self.tabs.count() == 0:
             self.add_new_tab()
 
+    def is_dashboard_url(self, url):
+        return (url.scheme() == "data" or url.toString() == "about:blank"
+                or url == QUrl.fromLocalFile(runtime.APP_ASSETS_DIR + os.sep))
+
+    def _update_url_security_indicator(self, url):
+        action = getattr(self, "_url_security_action", None)
+        if action is None:
+            return
+        if self.is_dashboard_url(url) or not url.toString():
+            action.setIcon(voyager_icon("search", self.theme))
+            action.setToolTip("Yeni sekme veya arama")
+            return
+        scheme = url.scheme().lower()
+        if scheme == "https":
+            action.setIcon(voyager_icon("lock", self.theme, accent=True))
+            action.setToolTip("Güvenli bağlantı (HTTPS)")
+        elif scheme == "http":
+            action.setIcon(voyager_icon("unlock", self.theme))
+            action.setToolTip("Güvenli olmayan bağlantı (HTTP)")
+        else:
+            action.setIcon(voyager_icon("shield", self.theme))
+            action.setToolTip(f"Yerel veya dahili sayfa ({scheme or 'dosya'})")
+
     def update_url_bar(self, url, browser_tab=None):
         if browser_tab is not None and browser_tab is not self.tabs.currentWidget():
             return
-        self.url_bar.setText(url.toString())
+        self._update_url_security_indicator(url)
+        self.url_bar.setText("" if self.is_dashboard_url(url) else url.toString())
+
+    def handle_fullscreen_request(self, request, tab=None):
+        request.accept()
+        if request.toggleOn():
+            self._fullscreen_tab = tab or self.tabs.currentWidget()
+            self._pre_fullscreen_maximized = self.isMaximized()
+            self.tabs.set_chrome_visible(False)
+            self.status.hide()
+            self.downloads_panel.hide()
+            self.update_notice.hide()
+            self.showFullScreen()
+        else:
+            self.exit_fullscreen()
+
+    def toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.exit_fullscreen()
+        else:
+            self._fullscreen_tab = None
+            self._pre_fullscreen_maximized = self.isMaximized()
+            self.tabs.set_chrome_visible(False)
+            self.status.hide()
+            self.downloads_panel.hide()
+            self.update_notice.hide()
+            self.showFullScreen()
+
+    def exit_fullscreen(self):
+        if not self.isFullScreen() and self._fullscreen_tab is None:
+            return
+        tab = self._fullscreen_tab
+        self._fullscreen_tab = None
+        if tab is not None and hasattr(tab, "browser") and hasattr(tab.browser, "page"):
+            tab.browser.page().triggerAction(QWebEnginePage.WebAction.ExitFullScreen)
+        self.tabs.set_chrome_visible(True)
+        self.status.show()
+        if self._pre_fullscreen_maximized:
+            self.showMaximized()
+        else:
+            self.showNormal()
+
+    def focus_address_bar(self):
+        if self.isFullScreen():
+            self.tabs.set_chrome_visible(True)
+        self.url_bar.setFocus()
+        self.url_bar.selectAll()
+
+    def switch_tab(self, delta: int):
+        count = self.tabs.count()
+        if count <= 1:
+            return
+        target = (self.tabs.currentIndex() + delta) % count
+        self.tabs.setCurrentIndex(target)
+
+    def select_tab_number(self, number: int):
+        count = self.tabs.count()
+        if count <= 0:
+            return
+        index = count - 1 if number == 9 else min(number - 1, count - 1)
+        self.tabs.setCurrentIndex(index)
+
+    def hard_refresh_page(self):
+        current_tab = self.tabs.currentWidget()
+        if current_tab and hasattr(current_tab, "browser"):
+            if hasattr(current_tab.browser, "page"):
+                current_tab.browser.page().triggerAction(
+                    QWebEnginePage.WebAction.ReloadAndBypassCache
+                )
+            else:
+                current_tab.browser.reload()
+
+    def handle_escape(self):
+        if self.isFullScreen() or self._fullscreen_tab is not None:
+            self.exit_fullscreen()
+        elif hasattr(self, "feature_bar") and self.feature_bar.isVisible():
+            self.close_find()
+        else:
+            current_tab = self.tabs.currentWidget()
+            if current_tab and hasattr(current_tab, "browser"):
+                current_tab.browser.stop()
+
+    def open_new_window(self):
+        new_window = PyVoyager(incognito=False)
+        new_window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self._child_windows.append(new_window)
+        new_window.destroyed.connect(
+            lambda *_args, target=new_window: self._forget_child_window(target)
+        )
+        new_window.show()
+
+    def _forget_child_window(self, window):
+        if window in self._child_windows:
+            self._child_windows.remove(window)
+
+    def show_history(self):
+        self.refresh_library_menus()
+        pos = self.toolbar.mapToGlobal(self.toolbar.rect().bottomRight())
+        self.history_menu.exec(pos)
+
+    def refresh_bookmarks_bar(self):
+        bar = getattr(self, "bookmarks_bar", None)
+        if bar is None:
+            return
+        bar.clear()
+        entries = self.settings.value("bookmarks", [], type=list)
+        if not entries:
+            empty_action = bar.addAction("Yer imi yok (Ctrl+D ile ekle)")
+            empty_action.setEnabled(False)
+            return
+        for entry in entries[:25]:
+            title = (entry.get("title") or entry.get("url", "")).strip()
+            url = entry.get("url", "")
+            action = bar.addAction(title[:28] + ("…" if len(title) > 28 else ""))
+            action.setIcon(voyager_icon("bookmark", self.theme))
+            action.setToolTip(url)
+            action.triggered.connect(lambda _checked=False, target=url: self.add_new_tab(target))
+
+    def toggle_bookmarks_bar(self):
+        bar = getattr(self, "bookmarks_bar", None)
+        if bar is None:
+            return
+        visible = not bar.isVisible()
+        bar.setVisible(visible)
+        self.settings.setValue("toolbar/bookmarks_bar", visible)
+        if visible:
+            self.refresh_bookmarks_bar()
+
+    def save_page(self):
+        current_tab = self.tabs.currentWidget()
+        if current_tab and hasattr(current_tab, "browser") and hasattr(current_tab.browser, "page"):
+            current_tab.browser.page().triggerAction(QWebEnginePage.WebAction.SavePage)
+
+    def print_page(self):
+        current_tab = self.tabs.currentWidget()
+        if not current_tab or not hasattr(current_tab, "browser") or not hasattr(current_tab.browser, "print"):
+            return
+        from PyQt6.QtPrintSupport import QPrintDialog, QPrinter
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        dialog = QPrintDialog(printer, self)
+        dialog.setWindowTitle("Sayfayı yazdır")
+        if dialog.exec() == QPrintDialog.DialogCode.Accepted:
+            current_tab.browser.print(printer)
+
+    def view_page_source(self):
+        current_tab = self.tabs.currentWidget()
+        if not current_tab or not hasattr(current_tab, "browser"):
+            return
+        url = current_tab.browser.url()
+        if url.scheme() in ("http", "https", "file") and hasattr(current_tab.browser, "page"):
+            self.add_new_tab("view-source:" + url.toString())
+        elif hasattr(current_tab.browser, "page"):
+            current_tab.browser.page().triggerAction(QWebEnginePage.WebAction.ViewSource)
+
+    def toggle_devtools(self):
+        current_tab = self.tabs.currentWidget()
+        if not current_tab or not hasattr(current_tab, "browser"):
+            return
+        if hasattr(current_tab.browser, "open_devtools"):
+            current_tab.browser.open_devtools()
+            return
+        if not hasattr(current_tab.browser, "page"):
+            return
+        if self._devtools_dock is not None and self._devtools_dock.isVisible():
+            self._devtools_dock.hide()
+            return
+        if self._devtools_dock is None:
+            dock = QDockWidget("Geliştirici Araçları", self)
+            dock.setObjectName("devtoolsDock")
+            view = QWebEngineView(dock)
+            view.setPage(QWebEnginePage(self.web_profile, view))
+            dock.setWidget(view)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+            self._devtools_dock = dock
+            self._devtools_view = view
+        current_tab.browser.page().setDevToolsPage(self._devtools_view.page())
+        self._devtools_dock.show()
+        self._devtools_dock.raise_()
+
+    def clear_browsing_data(self):
+        answer = QMessageBox.question(
+            self,
+            "Tarama verilerini temizle",
+            "Gezinme geçmişi, site ziyaretleri ve önbellek temizlensin mi?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.settings.remove("history")
+        self.settings.remove("site_visits")
+        self.web_profile.clearAllVisitedLinks()
+        self.web_profile.clearHttpCache()
+        self.refresh_library_menus()
+        self.status.showMessage("Tarama verileri temizlendi.", 5000)
 
     def update_current_tab(self, index):
         browser_tab = self.tabs.widget(index)
         if browser_tab and hasattr(browser_tab, "browser"):
-            self.url_bar.setText(browser_tab.browser.url().toString())
+            self.update_url_bar(browser_tab.browser.url(), browser_tab)
+            if (
+                self._devtools_dock is not None
+                and self._devtools_dock.isVisible()
+                and self._devtools_view is not None
+                and hasattr(browser_tab.browser, "page")
+            ):
+                browser_tab.browser.page().setDevToolsPage(self._devtools_view.page())
 
     def update_tab_title(self, browser_tab, title):
         index = self.tabs.indexOf(browser_tab)
         if index >= 0:
-            muted = browser_tab.browser.page().isAudioMuted()
+            muted = (
+                browser_tab.browser.page().isAudioMuted()
+                if hasattr(browser_tab.browser, "page")
+                else False
+            )
             prefix = "Sessiz: " if muted else ""
             self._set_tab_title(
                 browser_tab,
@@ -922,6 +1469,18 @@ class PyVoyager(QMainWindow):
             self._private_windows.remove(window)
 
     def record_history(self, tab, url):
+        # Count navigation changes once, even when the page title changes later.
+        current = url.toString()
+        previous = getattr(tab, "_last_visit_url", None)
+        tab._last_visit_url = current
+        if not self.incognito and url.scheme() in ("http", "https") and current != previous:
+            import time
+            host = url.host().lower().removeprefix("www.")
+            visits = self.settings.value("site_visits", {}, type=dict)
+            entry = visits.get(host, {})
+            visits[host] = {"url": url.scheme() + "://" + url.authority() + "/",
+                            "count": int(entry.get("count", 0)) + 1, "last": time.time()}
+            self.settings.setValue("site_visits", visits)
         if self.incognito or url.scheme() not in ("http", "https"):
             return
         records = self.settings.value("history", [], type=list)
@@ -963,6 +1522,8 @@ class PyVoyager(QMainWindow):
             entries.insert(0, {"title": title.strip(), "url": url})
             self.settings.setValue(key, entries[:500])
             self.refresh_library_menus()
+            if key == "bookmarks":
+                self.refresh_bookmarks_bar()
 
     def filter_tabs(self, query):
         query = query.casefold()
@@ -1002,7 +1563,7 @@ class PyVoyager(QMainWindow):
 
     def toggle_current_tab_audio(self):
         tab = self.tabs.currentWidget()
-        if tab:
+        if tab and hasattr(tab.browser, "page"):
             tab.browser.page().setAudioMuted(not tab.browser.page().isAudioMuted())
 
     def show_tab_context_menu(self, position):
@@ -1020,9 +1581,12 @@ class PyVoyager(QMainWindow):
         tab = self.tabs.widget(index)
         refresh_action = menu.addAction("Sekmeyi yenile", tab.browser.reload)
         refresh_action.setIcon(voyager_icon("reload", self.theme))
-        self.audio_action.setText("Sekme sesini aç" if tab.browser.page().isAudioMuted() else "Sekme sesini kapat")
+        has_page = hasattr(tab.browser, "page")
+        is_muted = tab.browser.page().isAudioMuted() if has_page else False
+        self.audio_action.setEnabled(has_page)
+        self.audio_action.setText("Sekme sesini aç" if is_muted else "Sekme sesini kapat")
         self.audio_action.setIcon(voyager_icon(
-            "mute" if tab.browser.page().isAudioMuted() else "sound", self.theme
+            "mute" if is_muted else "sound", self.theme
         ))
         menu.addAction(self.audio_action)
         self.pin_tab_action.setIcon(voyager_icon("pin", self.theme))
@@ -1030,6 +1594,7 @@ class PyVoyager(QMainWindow):
             "Sabitlemeyi kaldır" if getattr(tab, "pinned", False) else "Sekmeyi sabitle"
         )
         menu.addAction(self.pin_tab_action)
+        menu.addAction("Sekme grubunu düzenle", self.group_tab)
         bookmark_action = menu.addAction("Yer imlerine ekle", lambda: self.save_library_entry("bookmarks"))
         bookmark_action.setIcon(voyager_icon("bookmark", self.theme))
         reading_action = menu.addAction("Okuma listesine ekle", lambda: self.save_library_entry("reading"))
@@ -1064,9 +1629,10 @@ class PyVoyager(QMainWindow):
         index = self.tabs.indexOf(tab)
         if index >= 0:
             title = tab.browser.title() or tab.browser.url().host() or "Sekme"
+            muted = tab.browser.page().isAudioMuted() if hasattr(tab.browser, "page") else False
             self._set_tab_title(
                 tab,
-                ("Sessiz: " if tab.browser.page().isAudioMuted() else "") + title,
+                ("Sessiz: " if muted else "") + title,
             )
 
     def update_tab_icon(self, browser_tab, icon):
@@ -1122,6 +1688,198 @@ class PyVoyager(QMainWindow):
             if file_path:
                 current_tab.browser.grab().save(file_path, "PNG")
 
+    def start_idm_download(self, url, file_path=None):
+        """Send a direct download URL to the installed IDM application."""
+        if url.scheme().lower() not in ("http", "https", "ftp") or not url.host():
+            return False
+        if not os.path.isfile(self.idm_executable):
+            return False
+        arguments = ["/d", url.toString()]
+        if file_path:
+            arguments.extend(["/p", os.path.dirname(file_path),
+                              "/f", os.path.basename(file_path), "/n"])
+        started, _ = QProcess.startDetached(
+            self.idm_executable, arguments, os.path.dirname(self.idm_executable)
+        )
+        return started
+
+    def download_media_with_idm(self, url):
+        if not os.path.isfile(self.idm_executable):
+            QMessageBox.information(self, "IDM bulunamadı", "Ayarlar bölümünden IDMan.exe yolunu seçin.")
+            return
+        if not self.start_idm_download(url):
+            QMessageBox.warning(self, "IDM başlatılamadı", "Bağlantıyı ve IDMan.exe yolunu kontrol edin.")
+
+    def show_idm_media_info(self):
+        QMessageBox.information(
+            self,
+            "IDM medya aktarımı",
+            "Bu oynatıcı doğrudan aktarılabilir bir medya bağlantısı sunmuyor. "
+            "IDM komut satırı sayfa adresini video dosyasına dönüştürmez. "
+            "Site doğrudan bir dosya bağlantısı sağlıyorsa o bağlantıya sağ tıklayıp "
+            "“Bağlantıyı IDM ile indir” seçeneğini kullanabilirsiniz.",
+        )
+
+    def choose_video_for_idm(self, url):
+        if getattr(self, "_video_worker", None) is not None:
+            self.status.showMessage("Video seçenekleri zaten hazırlanıyor.", 4000)
+            return
+        self.status.showMessage("Video seçenekleri hazırlanıyor…")
+        self._video_page_url = url.toString()
+        worker = VideoFormatsWorker(url.toString())
+        self._video_worker = worker
+        worker.ready.connect(self._video_formats_ready)
+        worker.failed.connect(self._video_formats_failed)
+        worker.finished.connect(self._video_formats_finished)
+        worker.start_managed()
+
+    def _video_formats_finished(self):
+        self._video_worker = None
+        self.status.clearMessage()
+
+    def _video_formats_failed(self, message=""):
+        text = message or (
+            "Video herkese açık olmayabilir veya yt-dlp bu videoyu şu anda desteklemiyor olabilir. "
+            "yt-dlp sürümünü ve bağlantınızı kontrol edin."
+        )
+        title = "Erişim reddedildi (HTTP 403)" if "HTTP 403" in text else "Video seçenekleri alınamadı"
+        QMessageBox.warning(self, title, text)
+
+    def _video_formats_ready(self, choices):
+        if not choices:
+            QMessageBox.information(
+                self, "İndirilebilir biçim bulunamadı",
+                "Bu video için indirilebilir video veya ses biçimi bulunamadı.",
+            )
+            return
+        labels = [choice["label"] for choice in choices]
+        label, accepted = QInputDialog.getItem(
+            self, "Video indir", "Video + ses veya yalnızca ses biçimini seçin", labels, 0, False
+        )
+        if accepted:
+            index = labels.index(label)
+            choice = choices[index]
+            subtitle = None
+            tracks = choice.get("subtitles") or []
+            if choice.get("video") and tracks:
+                track_labels = ["Altyazı yok"] + [
+                    f"{track['name']} ({track['language']})"
+                    + (" · otomatik" if track.get("automatic") else "")
+                    for track in tracks
+                ]
+                selected, confirmed = QInputDialog.getItem(
+                    self, "Altyazı seçimi",
+                    "SRT olarak kaydedilecek ve videoya gömülecek altyazıyı seçin",
+                    track_labels, 0, False,
+                )
+                if not confirmed:
+                    return
+                track_index = track_labels.index(selected)
+                if track_index:
+                    subtitle = tracks[track_index - 1]
+            if choice.get("merge") or subtitle:
+                format_id = choice.get("format_id")
+                if not format_id:
+                    QMessageBox.warning(
+                        self, "Biçim kullanılamıyor",
+                        "Seçilen video biçiminin kimliği bulunamadı. Başka bir biçim deneyin.",
+                    )
+                    return
+                self.start_merged_video(
+                    self._video_page_url, format_id, subtitle=subtitle,
+                    combined=not choice.get("merge"),
+                )
+                return
+            self.download_media_with_idm(QUrl(choice["url"]))
+
+    def start_merged_video(self, page_url, format_id, subtitle=None, combined=False):
+        if getattr(self, "_merge_worker", None) is not None:
+            QMessageBox.information(self, "İndirme sürüyor", "Önce mevcut birleştirmeyi tamamlayın.")
+            return
+        directory = QFileDialog.getExistingDirectory(
+            self, "Birleşik videonun kaydedileceği klasör", self.download_directory
+        )
+        if not directory:
+            return
+        worker = MergedVideoWorker(page_url, format_id, directory, subtitle, combined)
+        self._merge_worker = worker
+        dialog = QProgressDialog(
+            "Video ve ses PyVoyager ile indiriliyor ve birleştiriliyor…", "İptal", 0, 100, self
+        )
+        dialog.setWindowTitle("Birleşik video")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.setMinimumDuration(0)
+        dialog.canceled.connect(worker.cancelled.set)
+        self._merge_dialog = dialog
+        self._merge_directory = directory
+        worker.progress.connect(self._update_merge_progress)
+        worker.status_changed.connect(self._update_merge_status)
+        worker.completed.connect(self._merged_video_completed)
+        worker.failed.connect(self._merged_video_failed)
+        worker.finished.connect(self._merged_video_finished)
+        dialog.show()
+        try:
+            worker.start_managed()
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Video indirme iş parçacığı başlatılamadı: %s", exc)
+            self._close_merge_dialog()
+            self._merge_worker = None
+            QMessageBox.warning(
+                self, "İndirme başarısız",
+                "Video indirme işlemi başlatılamadı. Lütfen yeniden deneyin.",
+            )
+
+    def _close_merge_dialog(self):
+        dialog = getattr(self, "_merge_dialog", None)
+        self._merge_dialog = None
+        if dialog is None:
+            return
+        try:
+            dialog.canceled.disconnect()
+        except (TypeError, RuntimeError):
+            pass
+        dialog.hide()
+        dialog.close()
+        dialog.deleteLater()
+
+    def _update_merge_progress(self, value):
+        dialog = getattr(self, "_merge_dialog", None)
+        if dialog is None:
+            return
+        if value < 0:
+            dialog.setRange(0, 0)
+        else:
+            dialog.setRange(0, 100)
+            dialog.setValue(value)
+
+    def _update_merge_status(self, text):
+        dialog = getattr(self, "_merge_dialog", None)
+        if dialog is None or not text:
+            return
+        dialog.setLabelText(text)
+
+    def _merged_video_completed(self, output_path=""):
+        self._close_merge_dialog()
+        saved_location = output_path or getattr(self, "_merge_directory", "")
+        QMessageBox.information(
+            self, "Video hazır", f"Birleşik dosya kaydedildi.\n{saved_location}"
+        )
+
+    def _merged_video_failed(self, message=""):
+        self._close_merge_dialog()
+        text = message or (
+            "Video indirilemedi veya birleştirilemedi. "
+            "Bağlantıyı ve yt-dlp sürümünü kontrol edip yeniden deneyin."
+        )
+        title = "Erişim reddedildi (HTTP 403)" if "HTTP 403" in text else "İndirme başarısız"
+        QMessageBox.warning(self, title, text)
+
+    def _merged_video_finished(self):
+        self._close_merge_dialog()
+        self._merge_worker = None
+
     def handle_download(self, download: QWebEngineDownloadRequest):
         suggested_filename = os.path.basename(download.suggestedFileName().strip()) or "download"
         initial_path = os.path.join(self.download_directory, suggested_filename)
@@ -1154,19 +1912,7 @@ class PyVoyager(QMainWindow):
                 "Not: IDM, bu tarayıcıdaki oturum çerezlerini ve yetkilendirme başlıklarını alamaz; giriş isteyen indirme başarısız olabilir.",
                 8000,
             )
-            arguments = [
-                "/n",
-                "/d",
-                download.url().toString(),
-                "/p",
-                os.path.dirname(file_path),
-                "/f",
-                os.path.basename(file_path),
-            ]
-            started, _ = QProcess.startDetached(
-                self.idm_executable, arguments, os.path.dirname(self.idm_executable)
-            )
-            if started:
+            if self.start_idm_download(download.url(), file_path):
                 download.cancel()
                 return
 
@@ -1189,14 +1935,38 @@ class PyVoyager(QMainWindow):
     def closeEvent(self, event):
         if not self.incognito:
             if self.restore_tabs:
+                import json
                 session = [
                     self.tabs.widget(i).browser.url().toString()
                     for i in range(self.tabs.count())
                     if self.tabs.widget(i)
                 ]
                 self.settings.setValue("session/tabs", session)
+                records = []
+                for i in range(self.tabs.count()):
+                    tab = self.tabs.widget(i)
+                    url = tab.browser.url()
+                    if self.is_dashboard_url(url):
+                        target = ""
+                    elif url.scheme() in ("http", "https"):
+                        target = url.toString()
+                    else:
+                        continue
+                    records.append({"url": target, "group": getattr(tab, "group_name", ""), "index": i})
+                selected = next((n for n, record in enumerate(records)
+                                 if record["index"] == self.tabs.currentIndex()), 0)
+                self.settings.setValue("session/records", json.dumps(records, ensure_ascii=False))
+                self.settings.setValue("session/selected", selected)
             else:
                 self.settings.remove("session/tabs")
+                self.settings.remove("session/records")
+        else:
+            self.web_profile.clearAllVisitedLinks()
+            self.web_profile.clearHttpCache()
+        merge_worker = getattr(self, "_merge_worker", None)
+        if merge_worker is not None:
+            merge_worker.cancelled.set()
+            self._close_merge_dialog()
         self._color_scheme_timer.stop()
         if self._color_scheme_worker and self._color_scheme_worker.isRunning():
             self._color_scheme_worker.wait()
@@ -1204,6 +1974,10 @@ class PyVoyager(QMainWindow):
         for connection in self._cdp_connections.values():
             connection.close()
         self._cdp_connections.clear()
+        for i in range(self.tabs.count()):
+            tab = self.tabs.widget(i)
+            if tab and hasattr(tab, "dispose"):
+                tab.dispose()
         super().closeEvent(event)
 
     def toggle_downloads_panel(self):

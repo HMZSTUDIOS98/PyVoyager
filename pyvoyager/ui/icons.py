@@ -1,14 +1,97 @@
 """PyVoyager's own compact toolbar icon set, derived from its blue/gold brand."""
 
-from PyQt6.QtCore import QByteArray, Qt
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtCore import QByteArray, QObject, QSettings, QSize, QTimer, Qt
+from PyQt6.QtGui import QColor, QIcon, QMovie, QPainter, QPixmap, QTransform
 from PyQt6.QtSvg import QSvgRenderer
+
+from ..core import runtime
+import os
+
+
+def loading_speed_factor(value):
+    return {"slow": 0.5, "normal": 1.0, "fast": 1.8}.get(str(value), 1.0)
+
+
+class SpawnLoadingIcon(QObject):
+    """Sekme yüklenirken Spawn simgesini döndürür."""
+
+    def __init__(self, display_icon, parent=None):
+        super().__init__(parent)
+        self.display_icon = display_icon
+        self.source = QPixmap(os.path.join(runtime.APP_ASSETS_DIR, "brand", "SpawnSymbol.webp"))
+        self.source = self.source.scaled(32, 32, Qt.AspectRatioMode.KeepAspectRatio,
+                                         Qt.TransformationMode.SmoothTransformation)
+        self.timer = QTimer(self)
+        self.timer.setInterval(32)
+        self.timer.timeout.connect(self._tick)
+        self.angle = 0
+        self.site_icon = QIcon()
+        self.movie = QMovie(os.path.join(runtime.APP_ASSETS_DIR, "Leafy.gif"), parent=self)
+        self.movie.setScaledSize(QSize(32, 32))
+        self.movie.frameChanged.connect(self._leafy_frame)
+        self.loading = False
+        self.art = str(QSettings("PyVoyager", "PyVoyager").value("appearance/loading_art", "spawn"))
+        self.speed = str(QSettings("PyVoyager", "PyVoyager").value("appearance/loading_speed", "normal"))
+
+    def set_speed(self, speed):
+        self.speed = speed
+        self.movie.setSpeed(round(100 * loading_speed_factor(speed)))
+
+    def set_art(self, art):
+        active = self.loading
+        self.timer.stop()
+        self.movie.stop()
+        self.art = art
+        if active:
+            self._start_art()
+
+    def _start_art(self):
+        if self.art == "leafy":
+            self.movie.setSpeed(round(100 * loading_speed_factor(self.speed)))
+            self.movie.start()
+        else:
+            self._tick()
+            self.timer.start()
+
+    def _leafy_frame(self, _frame):
+        if self.loading and self.art == "leafy":
+            self.display_icon(QIcon(self.movie.currentPixmap()))
+
+    def start(self):
+        self.site_icon = QIcon()
+        self.angle = 0
+        self.loading = True
+        self._start_art()
+
+    def _tick(self):
+        frame = self.source.transformed(QTransform().rotate(self.angle),
+                                        Qt.TransformationMode.SmoothTransformation)
+        self.display_icon(QIcon(frame))
+        self.angle = (self.angle + 12 * loading_speed_factor(self.speed)) % 360
+
+    def set_site_icon(self, site_icon):
+        self.site_icon = site_icon
+        if not self.loading:
+            self.display_icon(site_icon)
+
+    def finish(self):
+        self.timer.stop()
+        self.movie.stop()
+        self.loading = False
+        self.display_icon(self.site_icon)
 
 
 _SHAPES = {
-    "back": '<path d="M19 12H5m0 0 7-7m-7 7 7 7"/>',
-    "forward": '<path d="M5 12h14m0 0-7-7m7 7-7 7"/>',
-    "reload": '<path d="M20 7v5h-5M4.6 9a7.5 7.5 0 0 1 12.7-3L20 12M4 17v-5h5m10.4 3a7.5 7.5 0 0 1-12.7 3L4 12"/>',
+    "section_loading": '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l4 2M18 4l2 3"/>',
+    "section_general": '<rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M7.5 9h9M7.5 13h6M7.5 16h4"/>',
+    "section_appearance": '<path d="M12 3a9 9 0 1 0 0 18h1a2.5 2.5 0 0 0 1.5-4.5 1.5 1.5 0 0 1 1-2.7H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><path d="M7.5 10h.1M10 6.8h.1M14 6.8h.1M17 9.5h.1"/>',
+    "section_tabs": '<rect x="3" y="7" width="15" height="13" rx="2.5"/><path d="M7 7V5.5A2.5 2.5 0 0 1 9.5 3H18a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3"/>',
+    "section_downloads": '<path d="M12 3v11m-4-4 4 4 4-4M4 16v4h16v-4"/><path d="M8 17h8"/>',
+    "section_extensions": '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><path d="M17 13v8m-4-4h8"/>',
+    "section_updates": '<path d="M20 5v6h-6M19.4 11a7.5 7.5 0 1 0-2 6.3"/><path d="m9 12 2 2 4-5"/>',
+    "back": '<path d="M19 12H5m0 0 6-6m-6 6 6 6"/>',
+    "forward": '<path d="M5 12h14m0 0-6-6m6 6-6 6"/>',
+    "reload": '<path d="M20 5v6h-6M19.4 11a7.5 7.5 0 1 0-2 6.3"/>',
     "home": '<path d="m3.5 10 8.5-7 8.5 7M5.5 9v11h13V9M9 20v-6h6v6"/>',
     "new_tab": '<rect x="3.5" y="4.5" width="13" height="15" rx="2.5"/><path d="M10 9v6m-3-3h6M19 9h2m-2 4h2"/>',
     "bookmark": '<path d="M6 4.5h12v16l-6-4-6 4z"/>',
@@ -30,6 +113,8 @@ _SHAPES = {
     "play": '<path d="m8 5 11 7-11 7z"/>',
     "close": '<path d="m6 6 12 12M18 6 6 18"/>',
     "shield": '<path d="M12 3 19 6v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+    "lock": '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
+    "unlock": '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/>',
     "dns": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 3.8 2.6 14.2 0 18M12 3C9.4 6.8 9.4 17.2 12 21"/>',
     "dns_connected": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 3.8 2.6 14.2 0 18M12 3C9.4 6.8 9.4 17.2 12 21"/><path d="m8.2 12.2 2.3 2.3 5.3-5.3"/>',
     "dns_disconnected": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 3.8 2.6 14.2 0 18M12 3C9.4 6.8 9.4 17.2 12 21"/><path d="m8.5 8.5 7 7m0-7-7 7"/>',
@@ -47,23 +132,68 @@ _SHAPES = {
 }
 
 
+# Section artwork for the two special themes, drawn on a 24 px grid.
+_FORSANKEN_SECTIONS = {
+    "section_general": '<path d="M12 2 20 7 18 17 12 22 6 17 4 7Z M12 6v12 M8 10l4 3 4-3"/>',
+    "section_appearance": '<path d="m12 2 3 6 6-2-3 6 4 4-7 1-3 5-3-5-7-1 4-4-3-6 6 2Z"/><circle cx="12" cy="12" r="3"/>',
+    "section_tabs": '<path d="M2 12 7 7l5-2 5 2 5 5-5 5-5 2-5-2Z"/><path d="m12 8 3 4-3 4-3-4Z"/>',
+    "section_downloads": '<path d="M9 3h6l-1 8h5l-7 8-7-8h5Z M3 19v3h18v-3"/>',
+    "section_extensions": '<path d="M3 5h7V2h4v3h7v7h-3v4h3v5h-8v-3H9v3H3Z"/>',
+    "section_updates": '<path d="M20 9V3l-3 3A8 8 0 0 0 4 11m0 4v6l3-3a8 8 0 0 0 13-5 M9 12l3-4 3 4-3 4Z"/>',
+    "section_loading": '<path d="M12 2 15 8 22 12 15 16 12 22 9 16 2 12 9 8Z M12 8l4 4-4 4-4-4Z"/>',
+}
+
+
+def theme_swatch_icon(theme):
+    """A small preview of PyVoyager's window, tab and accent colors."""
+    from PyQt6.QtCore import QRectF
+    colors = runtime.THEME_COLORS.get(theme, runtime.THEME_COLORS["dark"])
+    pixmap = QPixmap(48, 48)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QColor(colors["border"]))
+    painter.setBrush(QColor(colors["window"]))
+    painter.drawRoundedRect(QRectF(3, 5, 42, 38), 7, 7)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(colors["surface"]))
+    painter.drawRoundedRect(QRectF(7, 16, 34, 23), 4, 4)
+    painter.setBrush(QColor(colors["accent"]))
+    painter.drawRoundedRect(QRectF(9, 9, 16, 5), 2, 2)
+    painter.drawRoundedRect(QRectF(12, 23, 24, 3), 1, 1)
+    painter.end()
+    return QIcon(pixmap)
+
+
 def icon(name: str, theme: str = "dark", *, accent: bool = False) -> QIcon:
     """Render a crisp, theme-aware outline icon with a small brand accent."""
     colors = {
-        "dark": {"line": "#DCEAF5", "accent": "#F9C34A"},
-        "light": {"line": "#31566F", "accent": "#D99000"},
-    }.get(theme, {"line": "#DCEAF5", "accent": "#F9C34A"})
-    shape = _SHAPES.get(name, _SHAPES["more"])
-    if name == "more":
-        shape = shape % ((colors["line"],) * 3)
-    # A small gold marker carries the brand accent without copying another browser's icon set.
-    accent_path = '<circle cx="12" cy="5" r="1.7" fill="%s"/>' % colors["accent"]
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">'
-        '<g fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" '
-        'stroke-linejoin="round">%s</g>%s</svg>'
-        % (colors["line"], shape, accent_path if accent else "")
-    )
+        "dark": {"line": "#DCEAFB", "accent": "#72D8C5"},
+        "light": {"line": "#28465D", "accent": "#16786B"},
+        "forsaken": {"line": "#F8E9E8", "accent": "#E66B70"},
+        "spectre": {"line": "#F0E9FF", "accent": "#BD8CFF"},
+    }.get(theme, {"line": "#DCEAFB", "accent": "#72D8C5"})
+    section_names = {"general", "appearance", "tabs", "downloads", "extensions", "updates", "loading"}
+    section = name.removeprefix("section_") if name.startswith("section_") else ""
+    asset = os.path.join(runtime.APP_ASSETS_DIR, "icons", "sections", section + ".svg")
+    if section in section_names and os.path.isfile(asset):
+        with open(asset, encoding="utf-8") as source:
+            svg = source.read().replace("#DCEAFB", colors["line"]).replace("#72D8C5", colors["accent"])
+    else:
+        if theme in ("forsaken", "spectre") and name in _FORSANKEN_SECTIONS:
+            shape = _FORSANKEN_SECTIONS[name]
+        else:
+            shape = _SHAPES.get(name, _SHAPES["more"])
+        if name == "more":
+            shape = shape % ((colors["line"],) * 3)
+        # The accent follows the active theme.
+        accent_path = '<circle cx="12" cy="5" r="1.7" fill="%s"/>' % colors["accent"]
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">'
+            '<g fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" '
+            'stroke-linejoin="round">%s</g>%s</svg>'
+            % (colors["line"], shape, accent_path if accent else "")
+        )
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     pixmap = QPixmap(48, 48)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -71,8 +201,19 @@ def icon(name: str, theme: str = "dark", *, accent: bool = False) -> QIcon:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     renderer.render(painter)
     painter.end()
-    return QIcon(pixmap)
+    result = QIcon(pixmap)
+    if name.startswith("section_"):
+        selected_color = runtime.THEME_COLORS.get(theme, runtime.THEME_COLORS["dark"])["selected_text"]
+        selected_svg = svg.replace(colors["line"], selected_color).replace(colors["accent"], selected_color)
+        selected_renderer = QSvgRenderer(QByteArray(selected_svg.encode("utf-8")))
+        selected_pixmap = QPixmap(48, 48)
+        selected_pixmap.fill(Qt.GlobalColor.transparent)
+        selected_painter = QPainter(selected_pixmap)
+        selected_renderer.render(selected_painter)
+        selected_painter.end()
+        result.addPixmap(selected_pixmap, QIcon.Mode.Selected)
+    return result
 
 
 def icon_color(theme: str = "dark") -> QColor:
-    return QColor("#DCEAF5" if theme == "dark" else "#31566F")
+    return QColor("#DCEAFB" if theme != "light" else "#28465D")

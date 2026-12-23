@@ -1,4 +1,5 @@
 import json
+from datetime import date
 import os
 import re
 import socket
@@ -7,7 +8,7 @@ from http.client import HTTPConnection
 import websocket
 from PyQt6.QtCore import QThread
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_ASSETS_DIR = os.path.join(APP_ROOT, "assets")
 APP_ICON_PATH = os.path.join(APP_ASSETS_DIR, "brand", "PyVoyager-Logo.ico")
@@ -17,16 +18,36 @@ REMOTE_DEBUGGING_PORT = None
 
 THEME_COLORS = {
     "dark": {
-        "window": "#202124", "surface": "#282C2F", "raised": "#323639",
-        "text": "#E8EAED", "muted": "#AEB4BA", "border": "#454A50",
-        "accent": "#8AB4F8", "selected_text": "#202124",
+        "window": "#101925", "surface": "#192638", "raised": "#24354A",
+        "text": "#E7F0FC", "muted": "#A4B5CB", "border": "#354960",
+        "accent": "#72D8C5", "selected_text": "#10251F",
+    },
+    "forsaken": {
+        "window": "#170F13", "surface": "#24171D", "raised": "#35232B",
+        "text": "#F8E9E8", "muted": "#C7A5A8", "border": "#51333D",
+        "accent": "#E66B70", "selected_text": "#260D12",
+    },
+    "spectre": {
+        "window": "#100D1C", "surface": "#1D1830", "raised": "#302344",
+        "text": "#F0E9FF", "muted": "#B7A8D1", "border": "#493760",
+        "accent": "#BD8CFF", "selected_text": "#1C102D",
     },
     "light": {
-        "window": "#F4F6F8", "surface": "#FFFFFF", "raised": "#E8EDF2",
-        "text": "#202124", "muted": "#5F6368", "border": "#C7CDD4",
-        "accent": "#1769AA", "selected_text": "#FFFFFF",
+        "window": "#E9F0F5", "surface": "#FFFFFF", "raised": "#DCE8EF",
+        "text": "#182C40", "muted": "#50677B", "border": "#B6C9D6",
+        "accent": "#16786B", "selected_text": "#FFFFFF",
     },
 }
+
+
+def spectre_available(today=None):
+    """Season runs from December 25 until February 25, local time."""
+    today = today or date.today()
+    return (today.month, today.day) >= (12, 25) or (today.month, today.day) < (2, 25)
+
+
+def valid_theme(theme, today=None):
+    return theme in THEME_COLORS and (theme != "spectre" or spectre_available(today))
 
 
 def default_idm_executable():

@@ -1,8 +1,8 @@
 import os
 import time
 
-from PyQt6.QtCore import QSize, QTimer, Qt
-from PyQt6.QtGui import QMovie
+from PyQt6.QtCore import QRectF, QSettings, QSize, QTimer, Qt
+from PyQt6.QtGui import QColor, QFont, QMovie, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -13,10 +13,94 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .icons import icon as voyager_icon
+from .icons import icon as voyager_icon, loading_speed_factor
 from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest
 
 from ..core.runtime import APP_ASSETS_DIR, THEME_COLORS
+
+
+class DownloadSpinner(QWidget):
+    """İndirme hızını Spawn simgesinin dönüşüyle gösterir."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(52, 52)
+        self.source = QPixmap(os.path.join(APP_ASSETS_DIR, "brand", "SpawnSymbol.webp"))
+        self.movie = QMovie(os.path.join(APP_ASSETS_DIR, "Leafy.gif"), parent=self)
+        self.movie.setScaledSize(QSize(48, 48))
+        self.movie.frameChanged.connect(lambda _: self.update())
+        self.art = str(QSettings("PyVoyager", "PyVoyager").value("appearance/loading_art", "spawn"))
+        self.speed_mode = str(QSettings("PyVoyager", "PyVoyager").value("appearance/loading_speed", "normal"))
+        self.angle = 0.0
+        self.speed = 0.0
+        self.result = None
+        self.clock = QTimer(self)
+        self.clock.setInterval(32)
+        self.clock.timeout.connect(self.advance)
+        self.setAccessibleName("İndirme durakladı")
+
+    def set_speed(self, bytes_per_second):
+        self.speed = max(0.0, bytes_per_second)
+        if self.speed > 0 and self.result is None:
+            if self.art == "leafy":
+                self.clock.stop()
+                self.movie.setSpeed(int(min(500, (65 + 65 * (self.speed / 1048576) ** 0.5)
+                                            * loading_speed_factor(self.speed_mode))))
+                if self.movie.state() != QMovie.MovieState.Running:
+                    self.movie.start()
+            elif not self.clock.isActive():
+                self.movie.stop()
+                self.clock.start()
+            self.setAccessibleName("İndirme sürüyor")
+        else:
+            self.clock.stop()
+            self.movie.stop()
+            self.setAccessibleName("İndirme durakladı")
+        self.update()
+
+    def advance(self):
+        degrees_per_second = min(600.0, 65.0 + 80.0 * (self.speed / 1048576) ** 0.5)
+        self.angle = (self.angle + degrees_per_second * 0.032 * loading_speed_factor(self.speed_mode)) % 360
+        self.update()
+
+    def finish(self, result):
+        self.result = result
+        self.clock.stop()
+        self.movie.stop()
+        self.setAccessibleName("Tamamlandı" if result == "completed" else "İndirme durdu")
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.translate(self.width() / 2, self.height() / 2)
+        if self.art == "leafy" and not self.movie.currentPixmap().isNull():
+            frame = self.movie.currentPixmap()
+            painter.drawPixmap(QRectF(-24, -24, 48, 48), frame, QRectF(frame.rect()))
+        else:
+            painter.rotate(self.angle)
+            painter.drawPixmap(QRectF(-24, -24, 48, 48), self.source, QRectF(self.source.rect()))
+            painter.rotate(-self.angle)
+        if self.speed <= 0 or self.result is not None:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#176B66" if self.result == "completed" else "#9A541A"))
+            painter.drawEllipse(QRectF(-9, -9, 18, 18))
+            painter.setPen(QColor("#FFFFFF"))
+            painter.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+            painter.drawText(QRectF(-9, -9, 18, 18), Qt.AlignmentFlag.AlignCenter,
+                             "✓" if self.result == "completed" else "!")
+        painter.end()
+
+    def set_art(self, art):
+        self.clock.stop()
+        self.movie.stop()
+        self.art = art
+        self.set_speed(self.speed)
+
+    def set_speed_mode(self, speed_mode):
+        self.speed_mode = speed_mode
+        self.set_speed(self.speed)
 
 
 class DownloadItem(QWidget):
@@ -27,6 +111,8 @@ class DownloadItem(QWidget):
         self.theme = parent_panel.theme
         self.start_time = time.time()
         self.last_bytes_received = 0
+        self.spinner = DownloadSpinner(self)
+        self.paused = False
 
         layout = QHBoxLayout(self)
         filename = os.path.basename(download.downloadFileName())
@@ -43,6 +129,7 @@ class DownloadItem(QWidget):
         self.remove_button.setIcon(voyager_icon("close", self.theme))
         self.remove_button.clicked.connect(lambda: self.panel.remove_download(self))
 
+        layout.addWidget(self.spinner)
         layout.addWidget(self.label)
         layout.addWidget(self.progress)
         layout.addWidget(self.info)
@@ -57,21 +144,28 @@ class DownloadItem(QWidget):
         download.totalBytesChanged.connect(self.update_progress)
         download.stateChanged.connect(self.update_state)
 
-        self.paused = False
-
     def update_progress(self):
         received = self.download.receivedBytes()
         total = self.download.totalBytes()
         if total > 0:
-            self.progress.setRange(0, total)
-            self.progress.setValue(received)
+            # Qt progress bars accept signed 32-bit integers, while downloads
+            # can be much larger. Scale only the display value.
+            self.progress.setRange(0, 1000)
+            self.progress.setValue(max(0, min(1000, received * 1000 // total)))
         else:
             self.progress.setRange(0, 0)
 
+    def update_info(self):
+        if self.download.isFinished():
+            self.timer.stop()
+            return
+        received = self.download.receivedBytes()
+        total = self.download.totalBytes()
         elapsed = time.time() - self.start_time
         speed = (received - self.last_bytes_received) / elapsed if elapsed > 0 else 0
         self.last_bytes_received = received
         self.start_time = time.time()
+        self.spinner.set_speed(0 if self.paused else speed)
 
         speed_str = (
             f"{speed / 1024:.1f} KB/s"
@@ -80,10 +174,6 @@ class DownloadItem(QWidget):
         )
         total_str = f"{total / 1024:.1f} KB" if total > 0 else "Boyut bilinmiyor"
         self.info.setText(f"{received / 1024:.1f} KB / {total_str} | {speed_str}")
-
-    def update_info(self):
-        if self.download.isFinished():
-            self.timer.stop()
 
     def toggle_pause_resume(self):
         if self.download.isFinished():
@@ -99,6 +189,8 @@ class DownloadItem(QWidget):
             self.pause_button.setToolTip("Sürdür")
             self.pause_button.setAccessibleName("Sürdür")
         self.paused = not self.paused
+        if self.paused:
+            self.spinner.set_speed(0)
 
     def update_state(self, state):
         if state == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
@@ -111,6 +203,7 @@ class DownloadItem(QWidget):
 
     def finish(self, result):
         self.timer.stop()
+        self.spinner.finish(result)
         filename = os.path.basename(self.download.downloadFileName())
         self.progress.setRange(0, 1)
         self.progress.setValue(1 if result == "completed" else 0)
@@ -142,17 +235,6 @@ class DownloadsBar(QFrame):
         self.layout.setSpacing(5)
         panel_layout.addWidget(self.downloads_container, 1)
 
-        self.leafy_label = QLabel(self)
-        self.leafy_label.setObjectName("downloadLeafy")
-        self.leafy_label.setAccessibleName("İndirme yardımcısı Leafy")
-        self.leafy_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.leafy_label.setFixedSize(84, 84)
-        self.leafy_movie = QMovie(os.path.join(APP_ASSETS_DIR, "Leafy.gif"), parent=self)
-        self.leafy_movie.setScaledSize(QSize(80, 80))
-        self.leafy_label.setMovie(self.leafy_movie)
-        self.leafy_movie.start()
-        panel_layout.addWidget(self.leafy_label, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
         self.hide()
 
     def set_theme(self, theme):
@@ -162,9 +244,10 @@ class DownloadsBar(QFrame):
             "QFrame { background: %(window)s; border-top: 1px solid %(border)s; color: %(text)s; }"
             " QLabel { color: %(text)s; }"
             " QLabel#downloadLeafy { background: %(surface)s; border-radius: 10px; }"
-            " QPushButton { background: %(raised)s; color: %(text)s; border: 1px solid %(border)s; padding: 3px 8px; }"
-            " QProgressBar { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; }"
-            " QProgressBar::chunk { background: %(accent)s; }" % colors
+            " QPushButton { background: %(raised)s; color: %(text)s; border: 1px solid %(border)s; padding: 4px 10px; border-radius: 8px; }"
+            " QPushButton:hover { border-color: %(accent)s; }"
+            " QProgressBar { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; border-radius: 6px; }"
+            " QProgressBar::chunk { background: %(accent)s; border-radius: 5px; }" % colors
         )
         for item in self.downloads:
             item.theme = theme

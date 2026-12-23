@@ -36,12 +36,21 @@ The installer supports first-time installation and detects an existing PyVoyager
 - Choose a download folder and decide whether PyVoyager should ask where to save each file.
 - View progress, transfer speed, and file size; pause or resume active downloads, and dismiss completed entries.
 - Optionally hand HTTP, HTTPS, and FTP downloads to Internet Download Manager (IDM).
+- Right-click a YouTube video page and choose **Bu videoyu indir…**. Select a
+  **Video + ses · birleştir** format to download and merge video and audio in
+  PyVoyager using yt-dlp and FFmpeg. The result is MP4 when compatible,
+  otherwise MKV. These merged downloads run in PyVoyager; directly available
+  combined formats and audio-only formats can be handed to IDM.
+- When a video offers subtitles, choose a language or an automatic track
+  after selecting the video format. PyVoyager saves an SRT file alongside
+  the video and embeds a selectable subtitle track in the MKV file.
+  Subtitled downloads are processed by PyVoyager with FFmpeg.
 
 IDM does not receive the browser's cookies or authorization headers, so downloads that require a signed-in browser session may fail. Browser-generated `blob:` and `data:` downloads stay in PyVoyager.
 
 ### Use compatible browser extensions
 
-- Install extensions from the Chrome Web Store using a store link or extension ID, or load an unpacked extension from disk.
+- Load an unpacked extension from disk and manage installed extensions in PyVoyager.
 - Review an extension's requested permissions, enable or disable it, and remove it.
 
 Extension support depends on Qt WebEngine and the extension's APIs; some Chrome extensions may not work or may need a browser restart after installation. Extensions are unavailable in private windows.
