@@ -59,11 +59,14 @@
         release.prerelease ? 'Ön sürüm' : '', i === 0 ? 'Son sürüm' : ''].filter(Boolean).join(' · '));
       card.append(meta, el('h3', '', release.name || release.tag_name));
       if (target.dataset.compact && release.body) {
-        const summary = release.body.replace(/[#*_\x60]/g, '').replace(/\s+/g, ' ').trim();
+        const summary = (window.HMZMarkdown?.render(release.body).textContent || release.body)
+          .replace(/\s+/g, ' ').trim();
         card.append(el('p', '', summary.length > 180 ? summary.slice(0, 177) + '…' : summary));
       }
       if (!target.dataset.compact && release.body) {
-        const notes = el('div', 'github-release-notes', release.body);
+        const notes = window.HMZMarkdown
+          ? window.HMZMarkdown.render(release.body)
+          : el('div', 'github-release-notes', release.body);
         card.append(notes);
       }
       card.append(actions(release));

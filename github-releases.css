@@ -2,11 +2,15 @@
 [data-release-feed] .release-box { margin: 1rem 0; }
 [data-release-feed] .strip-card { height: 100%; }
 .github-release-notes {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.65;
   margin: 1rem 0;
 }
+.github-release-notes h4, .github-release-notes h5, .github-release-notes h6 { margin: 1em 0 .35em; }
+.github-release-notes pre { overflow-x: auto; padding: .8rem; border-radius: 8px; background: #111018; color: #eee5ff; }
+.github-release-notes code { font-family: ui-monospace, monospace; }
+.github-release-notes blockquote { border-left: 3px solid #a57adb; margin: .8rem 0; padding-left: .8rem; }
+.github-release-notes a { text-decoration: underline; }
 [data-release-feed] .actions,
 [data-release-feed] .release-actions {
   display: flex;
