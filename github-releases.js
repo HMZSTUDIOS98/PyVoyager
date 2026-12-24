@@ -1,0 +1,100 @@
+(() => {
+  'use strict';
+  const owner = 'HMZSTUDIOS98';
+  const projects = ['PyVoyager', 'HMZtoHDD'];
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  };
+  const link = (text, url, cls = 'btn') => {
+    const a = el('a', cls, text);
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+  };
+  const date = value => value ? new Intl.DateTimeFormat('tr-TR', {
+    day: 'numeric', month: 'long', year: 'numeric'
+  }).format(new Date(value)) : '';
+  const releasesUrl = project => `https://github.com/${owner}/${project}/releases`;
+  const installer = release => (release.assets || []).find(a => /\.exe$/i.test(a.name) && /setup|install/i.test(a.name))
+    || (release.assets || []).find(a => /\.exe$/i.test(a.name));
+  async function load(project) {
+    const key = 'hmz-releases-v1:' + project;
+    let cached;
+    try { cached = JSON.parse(sessionStorage.getItem(key)); } catch {}
+    if (cached && Date.now() - cached.time < 300000) return cached.data;
+    try {
+      const response = await fetch(`https://api.github.com/repos/${owner}/${project}/releases?per_page=30`, {
+        headers: { Accept: 'application/vnd.github+json' }
+      });
+      if (!response.ok) throw new Error('GitHub ' + response.status);
+      const data = (await response.json()).filter(r => !r.draft);
+      try { sessionStorage.setItem(key, JSON.stringify({ time: Date.now(), data })); } catch {}
+      return data;
+    } catch (error) {
+      if (cached?.data) return cached.data;
+      throw error;
+    }
+  }
+  function actions(release) {
+    const box = el('div', 'release-actions actions');
+    const asset = installer(release);
+    if (asset) box.append(link('Kurulumu indir ↗', asset.browser_download_url, 'btn primary'));
+    box.append(link('GitHub sürüm notları ↗', release.html_url));
+    return box;
+  }
+  function renderFeed(target, project, data) {
+    target.replaceChildren();
+    if (!data.length) {
+      target.append(el('p', '', 'Henüz yayımlanmış sürüm yok.'), link('GitHub Releases ↗', releasesUrl(project)));
+      return;
+    }
+    const limit = Number(target.dataset.limit || 30);
+    data.slice(0, limit).forEach((release, i) => {
+      const card = el('article', target.dataset.compact ? 'strip-card' : 'release-box');
+      const meta = el('div', 'eyebrow', [project, date(release.published_at),
+        release.prerelease ? 'Ön sürüm' : '', i === 0 ? 'Son sürüm' : ''].filter(Boolean).join(' · '));
+      card.append(meta, el('h3', '', release.name || release.tag_name));
+      if (target.dataset.compact && release.body) {
+        const summary = release.body.replace(/[#*_\x60]/g, '').replace(/\s+/g, ' ').trim();
+        card.append(el('p', '', summary.length > 180 ? summary.slice(0, 177) + '…' : summary));
+      }
+      if (!target.dataset.compact && release.body) {
+        const notes = el('div', 'github-release-notes', release.body);
+        card.append(notes);
+      }
+      card.append(actions(release));
+      target.append(card);
+    });
+  }
+  function failure(target, project) {
+    target.replaceChildren(el('p', '', 'Sürüm bilgileri şu anda alınamadı.'), link('GitHub Releases ↗', releasesUrl(project)));
+  }
+  function updateDownloads(project, release) {
+    const asset = release && installer(release);
+    document.querySelectorAll('a[data-release-download]').forEach(a => {
+      if (a.dataset.releaseDownload !== project) return;
+      a.href = asset?.browser_download_url || release?.html_url || releasesUrl(project);
+      if (a.dataset.releaseLabel !== undefined && release) a.textContent = release.tag_name + ' indir ↗';
+    });
+    document.querySelectorAll('[data-release-version]').forEach(node => {
+      if (node.dataset.releaseVersion === project && release) node.textContent = release.tag_name;
+    });
+  }
+  projects.forEach(async project => {
+    const targets = [...document.querySelectorAll('[data-release-feed]')].filter(n => n.dataset.releaseFeed === project);
+    const relevant = targets.length || [...document.querySelectorAll('[data-release-download], [data-release-version]')]
+      .some(n => n.dataset.releaseDownload === project || n.dataset.releaseVersion === project);
+    if (!relevant) return;
+    try {
+      const data = await load(project);
+      updateDownloads(project, data[0]);
+      targets.forEach(target => renderFeed(target, project, data));
+    } catch {
+      targets.forEach(target => failure(target, project));
+    }
+  });
+})();

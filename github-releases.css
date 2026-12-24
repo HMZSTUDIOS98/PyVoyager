@@ -1,0 +1,16 @@
+[data-release-feed] { min-width: 0; }
+[data-release-feed] .release-box { margin: 1rem 0; }
+[data-release-feed] .strip-card { height: 100%; }
+.github-release-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  margin: 1rem 0;
+}
+[data-release-feed] .actions,
+[data-release-feed] .release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-top: 1rem;
+}

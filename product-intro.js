@@ -4,12 +4,11 @@
   if (!window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal ||
       matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const nav = performance.getEntriesByType('navigation')[0];
-  const siteRoot = new URL('.', document.currentScript.src).href;
-  const internal = document.referrer.startsWith(siteRoot);
   const tabMark = 'hmz-intro:' + name;
-  const sameTab = window.name === tabMark;
-  if (nav?.type === 'back_forward' || (nav?.type !== 'reload' && internal && sameTab)) return;
-  if (!window.name) window.name = tabMark;
+  // window.name belongs to the tab and survives same-site navigation.
+  if (nav?.type === 'back_forward') return;
+  if (nav?.type !== 'reload' && window.name === tabMark) return;
+  window.name = tabMark;
   const browser = `<svg class="pi-art" viewBox="0 0 360 220" aria-hidden="true">
     <g class="pi-orbit" fill="none" stroke="currentColor"><ellipse cx="180" cy="110" rx="156" ry="68" stroke-dasharray="2 7"/><ellipse cx="180" cy="110" rx="132" ry="90" opacity=".35"/></g>
     <g class="pi-window" stroke="currentColor" stroke-width="2" fill="#201c38">
@@ -55,6 +54,7 @@
     if (closed || !dialog.open || played || pending) return;
     pending = true;
     sound.play().then(() => {
+      if (closed) { sound.pause(); return; }
       played = true;
       detachGestures();
     }).catch(() => {}).finally(() => { pending = false; });
