@@ -55,13 +55,20 @@
     const limit = Number(target.dataset.limit || 30);
     data.slice(0, limit).forEach((release, i) => {
       const card = el('article', target.dataset.compact ? 'strip-card' : 'release-box');
+      card.dataset.project = project;
       const details = el('details', 'release-details');
+      const row = el('div', 'release-row');
       const summary = el('summary', 'release-summary-toggle');
+      const logo = el('img', 'release-project-logo');
+      logo.src = 'assets/' + (project === 'PyVoyager' ? 'pyvoyager-logo.webp' : 'hmztohdd-logo.webp');
+      logo.alt = '';
+      logo.width = 48;
+      logo.height = 48;
       const heading = el('span', 'release-heading');
       heading.append(el('span', 'release-name', release.name || release.tag_name));
       heading.append(el('span', 'release-meta', [project, date(release.published_at),
         release.prerelease ? 'Ön sürüm' : '', i === 0 ? 'Son sürüm' : ''].filter(Boolean).join(' · ')));
-      summary.append(heading, el('span', 'release-chevron', '⌄'));
+      summary.append(logo, heading, el('span', 'release-chevron', '⌄'));
       const content = el('div', 'release-content');
       if (release.body) {
         content.append(window.HMZMarkdown
@@ -72,7 +79,13 @@
       }
       content.append(actions(release));
       details.append(summary, content);
-      card.append(details);
+      row.append(details);
+      const asset = installer(release);
+      const download = link(asset ? 'İndir ↓' : 'Sürümü gör ↗',
+        asset?.browser_download_url || release.html_url, 'release-quick-download');
+      download.setAttribute('aria-label', (release.name || release.tag_name) + (asset ? ' indir' : ' sürümünü gör'));
+      row.append(download);
+      card.append(row);
       target.append(card);
     });
   }
