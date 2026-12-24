@@ -1,6 +1,25 @@
 [data-release-feed] { min-width: 0; }
 [data-release-feed] .release-box { margin: 1rem 0; }
 [data-release-feed] .strip-card { height: 100%; }
+.release-summary-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  cursor: pointer;
+  list-style: none;
+}
+.release-summary-toggle::-webkit-details-marker { display: none; }
+.release-summary-toggle:focus-visible { outline: 2px solid #bd91f5; outline-offset: 5px; border-radius: 4px; }
+.release-heading { display: grid; gap: .3rem; min-width: 0; }
+.release-name { font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
+.release-meta { font-size: .8rem; opacity: .75; }
+.release-chevron { font-size: 1.4rem; transition: transform .2s ease; }
+.release-details[open] .release-chevron { transform: rotate(180deg); }
+.release-content { margin-top: 1rem; border-top: 1px solid #a57adb44; padding-top: .6rem; }
+@media (prefers-reduced-motion: reduce) {
+  .release-chevron { transition: none; }
+}
 .github-release-notes {
   overflow-wrap: anywhere;
   line-height: 1.65;

@@ -55,21 +55,24 @@
     const limit = Number(target.dataset.limit || 30);
     data.slice(0, limit).forEach((release, i) => {
       const card = el('article', target.dataset.compact ? 'strip-card' : 'release-box');
-      const meta = el('div', 'eyebrow', [project, date(release.published_at),
-        release.prerelease ? 'Ön sürüm' : '', i === 0 ? 'Son sürüm' : ''].filter(Boolean).join(' · '));
-      card.append(meta, el('h3', '', release.name || release.tag_name));
-      if (target.dataset.compact && release.body) {
-        const summary = (window.HMZMarkdown?.render(release.body).textContent || release.body)
-          .replace(/\s+/g, ' ').trim();
-        card.append(el('p', '', summary.length > 180 ? summary.slice(0, 177) + '…' : summary));
-      }
-      if (!target.dataset.compact && release.body) {
-        const notes = window.HMZMarkdown
+      const details = el('details', 'release-details');
+      const summary = el('summary', 'release-summary-toggle');
+      const heading = el('span', 'release-heading');
+      heading.append(el('span', 'release-name', release.name || release.tag_name));
+      heading.append(el('span', 'release-meta', [project, date(release.published_at),
+        release.prerelease ? 'Ön sürüm' : '', i === 0 ? 'Son sürüm' : ''].filter(Boolean).join(' · ')));
+      summary.append(heading, el('span', 'release-chevron', '⌄'));
+      const content = el('div', 'release-content');
+      if (release.body) {
+        content.append(window.HMZMarkdown
           ? window.HMZMarkdown.render(release.body)
-          : el('div', 'github-release-notes', release.body);
-        card.append(notes);
+          : el('div', 'github-release-notes', release.body));
+      } else {
+        content.append(el('p', '', 'Bu sürüm için açıklama bulunmuyor.'));
       }
-      card.append(actions(release));
+      content.append(actions(release));
+      details.append(summary, content);
+      card.append(details);
       target.append(card);
     });
   }
