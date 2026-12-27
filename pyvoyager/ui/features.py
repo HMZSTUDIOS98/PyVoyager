@@ -1,9 +1,108 @@
-from PyQt6.QtCore import QDate, Qt, QUrl
+from PyQt6.QtCore import QDate, QEvent, Qt, QUrl
 from PyQt6.QtGui import QAction, QColor, QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
-    QInputDialog, QLabel, QLineEdit, QListWidget, QPushButton, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout,
+    QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget)
 import html
 import json
+
+
+class CommandPaletteDialog(QDialog):
+    """Centered, live-filtering command & tab palette (Ctrl+K)."""
+
+    def __init__(self, entries: list[tuple[str, str, object]], theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._entries = entries
+        self.selected_callback = None
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+        self.setModal(True)
+        self.setFixedWidth(540)
+
+        from ..core import runtime
+        if theme == "spectre":
+            from PyQt6.QtCore import QSettings
+            from ..core.spectre import resolve_spectre_phase, spectre_phase_spec, spectre_theme_colors
+            s = QSettings("PyVoyager", "PyVoyager")
+            phase = resolve_spectre_phase(
+                str(s.value("appearance/spectre_phase", "auto")),
+                str(s.value("appearance/spectre_started", "")),
+            )
+            colors = spectre_theme_colors(phase)
+            spec = spectre_phase_spec(phase)
+            border_style = spec["border_style"]
+            radius = spec["radius"]
+        else:
+            colors = runtime.THEME_COLORS.get(theme, runtime.THEME_COLORS["dark"])
+            border_style = "solid"
+            radius = "14px"
+        self.setStyleSheet(
+            f"QDialog {{ background: {colors['surface']}; color: {colors['text']}; border: 1px {border_style} {colors['border']}; border-radius: {radius}; }}"
+            f" QLineEdit {{ background: {colors['window']}; color: {colors['text']}; border: 1px {border_style} {colors['border']};"
+            f" border-radius: 10px; padding: 10px 14px; font-size: 14px; }}"
+            f" QLineEdit:focus {{ border-color: {colors['accent']}; }}"
+            f" QListWidget {{ background: transparent; color: {colors['text']}; border: none; outline: 0; font-size: 13px; }}"
+            " QListWidget::item { padding: 8px 12px; border-radius: 8px; }"
+            f" QListWidget::item:selected {{ background: {colors['raised']}; color: {colors['accent']}; }}"
+            f" QLabel#paletteHint {{ color: {colors['muted']}; font-size: 11px; }}"
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 10)
+        layout.setSpacing(10)
+
+        self.search_edit = QLineEdit(self)
+        self.search_edit.setPlaceholderText("Komut veya açık sekme ara…")
+        self.search_edit.textChanged.connect(self._filter_items)
+        self.search_edit.installEventFilter(self)
+        layout.addWidget(self.search_edit)
+
+        self.results = QListWidget(self)
+        self.results.setMaximumHeight(320)
+        self.results.itemActivated.connect(self._activate_item)
+        layout.addWidget(self.results)
+
+        hint = QLabel("↑↓ gezin · Enter çalıştır · Esc kapat", self)
+        hint.setObjectName("paletteHint")
+        layout.addWidget(hint)
+
+        self._filter_items("")
+        self.search_edit.setFocus()
+
+    def _filter_items(self, query: str):
+        needle = (query or "").strip().casefold()
+        self.results.clear()
+        for label, shortcut, callback in self._entries:
+            if needle and needle not in label.casefold() and needle not in shortcut.casefold():
+                continue
+            text = f"{label}    [{shortcut}]" if shortcut else label
+            item = QListWidgetItem(text)
+            item.setData(Qt.ItemDataRole.UserRole, callback)
+            self.results.addItem(item)
+        if self.results.count() > 0:
+            self.results.setCurrentRow(0)
+
+    def _activate_item(self, item: QListWidgetItem | None):
+        if item is None:
+            return
+        self.selected_callback = item.data(Qt.ItemDataRole.UserRole)
+        self.accept()
+
+    def eventFilter(self, obj, event):
+        if obj is self.search_edit and event.type() == QEvent.Type.KeyPress:
+            key = event.key()
+            if key == Qt.Key.Key_Down and self.results.count() > 0:
+                self.results.setCurrentRow((self.results.currentRow() + 1) % self.results.count())
+                return True
+            if key == Qt.Key.Key_Up and self.results.count() > 0:
+                self.results.setCurrentRow((self.results.currentRow() - 1) % self.results.count())
+                return True
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self._activate_item(self.results.currentItem())
+                return True
+            if key == Qt.Key.Key_Escape:
+                self.reject()
+                return True
+        return super().eventFilter(obj, event)
 class BrowserFeatures:
     """Additional browser controls for the main window."""
     def setup_features(self):
@@ -51,11 +150,6 @@ class BrowserFeatures:
         self._zoom_host = {}
         self._group_colors = {}
         self.tabs.tabBar().tabMoved.connect(lambda *_: self.refresh_groups())
-        from PyQt6.QtCore import QTimer
-        self.collab_timer = QTimer(self)
-        self.collab_timer.timeout.connect(self.refresh_collab)
-        self.collab_timer.start(60000)
-        QTimer.singleShot(0, self.refresh_collab)
 
     def load_news(self):
         from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
@@ -74,8 +168,9 @@ class BrowserFeatures:
                         if QUrl(item.findtext("link", "")).scheme() == "https"
                     ]
                     for index in range(self.tabs.count()):
-                        view = self.tabs.widget(index).browser
-                        if view.title() == "Yeni sekme" and self.is_dashboard_url(view.url()):
+                        tab = self.tabs.widget(index)
+                        view = getattr(tab, "browser", None)
+                        if view and view.title() == "Yeni sekme" and self.is_dashboard_url(view.url()):
                             self.load_dashboard(view)
             except (ET.ParseError, ValueError):
                 pass
@@ -119,6 +214,27 @@ class BrowserFeatures:
             )
             view.setHtml(html_page, QUrl("about:blank"))
             return
+        if getattr(self, "theme", "") == "spectre":
+            from ..core.spectre import build_spectre_dashboard_html, resolve_spectre_phase
+            from datetime import date as _date
+            started = str(self.settings.value("appearance/spectre_started", ""))
+            if not started:
+                started = _date.today().isoformat()
+                self.settings.setValue("appearance/spectre_started", started)
+            phase = resolve_spectre_phase(
+                str(self.settings.value("appearance/spectre_phase", "auto")),
+                started,
+            )
+            shortcuts = self.settings.value("bookmarks", [], type=list)[:8]
+            view.setHtml(
+                build_spectre_dashboard_html(
+                    shortcuts=shortcuts or None,
+                    reduced_motion=getattr(self, "game_mode", False),
+                    phase=phase,
+                ),
+                QUrl("about:blank"),
+            )
+            return
         view.setUrl(QUrl(self.homepage))
 
     def new_dashboard_tab(self):
@@ -135,9 +251,13 @@ class BrowserFeatures:
         view = self.active_browser()
         if not view:
             return
-        from PyQt6.QtWebEngineCore import QWebEnginePage
-        flags = QWebEnginePage.FindFlag.FindBackward if backward else QWebEnginePage.FindFlag(0)
-        view.page().findText(self.find_edit.text(), flags)
+        query = self.find_edit.text()
+        if hasattr(view, "page"):
+            from PyQt6.QtWebEngineCore import QWebEnginePage
+            flags = QWebEnginePage.FindFlag.FindBackward if backward else QWebEnginePage.FindFlag(0)
+            view.page().findText(query, flags)
+        elif hasattr(view, "find_text"):
+            view.find_text(query, backward=backward)
 
     def update_find_result(self, result, view):
         if view is self.active_browser():
@@ -146,19 +266,47 @@ class BrowserFeatures:
     def close_find(self):
         self.feature_bar.hide()
         view = self.active_browser()
-        if view:
+        if not view:
+            return
+        if hasattr(view, "page"):
             view.page().findText("")
+        elif hasattr(view, "find_text"):
+            view.find_text("")
     def command_menu(self):
-        choices = {name: action.trigger for name, action in self.feature_actions.items()
-                   if name != "Komut menüsü"}
+        entries = []
+        for name, action in self.feature_actions.items():
+            if name == "Komut menüsü":
+                continue
+            entries.append((name, action.shortcut().toString(), action.trigger))
+        if hasattr(self, "toggle_split_view"):
+            entries.append(("Bölünmüş ekranı aç/kapat", "Ctrl+Shift+S", self.toggle_split_view))
+        if hasattr(self, "toggle_side_notes"):
+            entries.append(("Hızlı Notlar paneli", "Ctrl+Shift+M", self.toggle_side_notes))
+        if hasattr(self, "show_qr_share"):
+            entries.append(("QR kod ile paylaş", "", self.show_qr_share))
+        if hasattr(self, "copy_clean_link"):
+            entries.append(("Temiz bağlantıyı kopyala", "", self.copy_clean_link))
+        if hasattr(self, "show_shortcuts_guide"):
+            entries.append(("Klavye kısayolları", "F1", self.show_shortcuts_guide))
+        if hasattr(self, "toggle_game_mode"):
+            entries.append(("Oyun Modunu aç/kapat", "", lambda: self.game_mode_button.toggle()))
         for i in range(self.tabs.count()):
-            choices[f"Sekme {i+1}: {self.tabs.tabText(i)}"] = lambda i=i: self.tabs.setCurrentIndex(i)
-        name, ok = QInputDialog.getItem(self, "Komut menüsü", "Komut veya sekme", list(choices), 0, True)
-        if ok and name in choices:
-            choices[name]()
+            entries.append((f"Sekme {i+1}: {self.tabs.tabText(i)}", "", lambda i=i: self.tabs.setCurrentIndex(i)))
+        dialog = CommandPaletteDialog(entries, theme=getattr(self, "theme", "dark"), parent=self)
+        if self.geometry().isValid():
+            geo = self.frameGeometry()
+            dialog.move(
+                geo.center().x() - dialog.width() // 2,
+                geo.top() + 90,
+            )
+        if dialog.exec() == QDialog.DialogCode.Accepted and callable(dialog.selected_callback):
+            dialog.selected_callback()
     def reading_mode(self):
         view = self.active_browser()
         if not view:
+            return
+        if not hasattr(view, "page"):
+            self.status.showMessage("Okuma modu yalnızca Qt WebEngine sekmelerinde kullanılabilir.", 4000)
             return
         view.page().runJavaScript(
             "(() => {const a=document.querySelector('article, main') || document.body;"
@@ -178,68 +326,21 @@ class BrowserFeatures:
         dialog.exec()
     def theme_gallery(self):
         choice, ok = QInputDialog.getItem(self, "Tema galerisi", "Tema",
-                                          ["Açık", "Koyu", "Forsaken Spectre"], 0, False)
+                                          ["Açık", "Koyu", "Forsaken", "Spectre Corruption (Forsaken)"], 0, False)
         if ok:
-            if choice == "Forsaken Spectre":
+            if choice == "Spectre Corruption (Forsaken)":
                 self.forsaken_theme()
             else:
-                self.settings.setValue("collab/enabled", False)
-                self._collab_applied = False
-                self.theme = "light" if choice == "Açık" else "dark"
+                theme_map = {"Açık": "light", "Koyu": "dark", "Forsaken": "forsaken"}
+                self.theme = theme_map.get(choice, "dark")
                 self.settings.setValue("theme", self.theme)
                 self.apply_interface_theme()
-    def refresh_collab(self):
-        from datetime import date, timedelta
-        enabled = self.settings.value("collab/enabled", False, type=bool)
-        saved = str(self.settings.value("collab/anniversary", ""))
-        today = date.today()
-        active = False
-        for year in (today.year - 1, today.year):
-            try:
-                start = date.fromisoformat(f"{year}-{saved}")
-                active |= start <= today < start + timedelta(days=30)
-            except ValueError:
-                pass
-        if enabled and active:
-            self.apply_collab_colors()
-        elif getattr(self, "_collab_applied", False):
-            self._collab_applied = False
-            self.apply_interface_theme()
-
-    def apply_collab_colors(self):
-        self._collab_applied = True
-        self.setStyleSheet(self.styleSheet() + " QToolBar { background: #30203f; }")
 
     def forsaken_theme(self):
-        from datetime import date, timedelta
-        today = date.today()
-        saved = str(self.settings.value("collab/anniversary", ""))
-        if not saved:
-            value, ok = QInputDialog.getText(self, "Forsaken Spectre Corruption",
-                                             "Yıl dönümü (AA-GG)", text=today.strftime("%m-%d"))
-            if not ok:
-                return
-            try:
-                date.fromisoformat("2000-" + value)
-            except ValueError:
-                self.status.showMessage("Geçersiz tarih", 4000)
-                return
-            saved = value
-            self.settings.setValue("collab/anniversary", saved)
-        starts = []
-        for year in (today.year - 1, today.year):
-            try:
-                starts.append(date.fromisoformat(f"{year}-{saved}"))
-            except ValueError:
-                pass
-        if not any(start <= today < start + timedelta(days=30) for start in starts):
-            self.status.showMessage("Yıl dönümü teması henüz etkin değil.", 5000)
-            return
-        self.settings.setValue("collab/enabled", True)
-        self.theme = "dark"
+        self.theme = "spectre"
+        self.settings.setValue("theme", "spectre")
         self.apply_interface_theme()
-        self.apply_collab_colors()
-        self.status.showMessage("Forsaken Spectre Corruption teması etkin", 6000)
+        self.status.showMessage("Spectre Corruption (Roblox Forsaken) teması etkin", 6000)
     def extension_catalog(self):
         from pathlib import Path
         from ..core import runtime

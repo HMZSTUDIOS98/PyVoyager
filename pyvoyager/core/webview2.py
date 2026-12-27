@@ -2,13 +2,16 @@
 
 import ctypes
 from ctypes import wintypes
+import json
 import logging
 import os
 import shutil
 import sys
 import tempfile
+import uuid
 
-from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QObject, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 from .engine import find_webview2_loader
@@ -19,6 +22,175 @@ logger = logging.getLogger(__name__)
 S_OK = 0
 E_NOINTERFACE = 0x80004002
 COINIT_APARTMENTTHREADED = 0x2
+
+
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", wintypes.DWORD),
+        ("Data2", wintypes.WORD),
+        ("Data3", wintypes.WORD),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+    @classmethod
+    def from_str(cls, text: str) -> "_GUID":
+        u = uuid.UUID(text)
+        data4 = (ctypes.c_ubyte * 8)(*u.bytes[8:])
+        return cls(u.time_low, u.time_mid, u.time_hi_version, data4)
+
+
+IID_ICOREWEBVIEW2_4 = _GUID.from_str("{20D02D59-6DF2-42DC-BD06-F98A694B1302}")
+
+
+def _com_query_interface(obj_ptr: int, iid: _GUID) -> int:
+    out_ptr = ctypes.c_void_p()
+    hr = _com_call(
+        obj_ptr,
+        0,  # QueryInterface
+        ctypes.c_long,
+        (ctypes.POINTER(_GUID), ctypes.byref(iid)),
+        (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(out_ptr)),
+    )
+    if hr >= 0 and out_ptr.value:
+        return int(out_ptr.value)
+    return 0
+
+
+def _com_get_wstr(obj_ptr: int, vtable_index: int) -> str:
+    raw = ctypes.c_void_p()
+    hr = _com_call(
+        obj_ptr,
+        vtable_index,
+        ctypes.c_long,
+        (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(raw)),
+    )
+    if hr >= 0 and raw.value:
+        try:
+            return ctypes.wstring_at(raw.value)
+        finally:
+            _free_cotaskmem_str(raw.value)
+    return ""
+
+
+class WebView2DownloadAdapter(QObject):
+    """Bridges ICoreWebView2DownloadOperation to PyVoyager's Qt DownloadsBar."""
+
+    receivedBytesChanged = pyqtSignal()
+    totalBytesChanged = pyqtSignal()
+    stateChanged = pyqtSignal(object)
+
+    _STATE_MAP = {
+        0: QWebEngineDownloadRequest.DownloadState.DownloadInProgress,
+        1: QWebEngineDownloadRequest.DownloadState.DownloadInterrupted,
+        2: QWebEngineDownloadRequest.DownloadState.DownloadCompleted,
+    }
+
+    def __init__(self, op_ptr: int, url_str: str, result_path: str, parent=None):
+        super().__init__(parent)
+        self._op_ptr = op_ptr
+        if self._op_ptr:
+            _com_addref(self._op_ptr)
+        self._url = QUrl(url_str)
+        self._result_path = result_path
+        self._received = 0
+        self._total = 0
+        self._state = QWebEngineDownloadRequest.DownloadState.DownloadInProgress
+        self._handlers = []
+        self._wire_operation()
+
+    def _wire_operation(self):
+        if not self._op_ptr:
+            return
+        self._poll_metrics()
+        for vtable_idx, cb in (
+            (3, self._on_bytes_changed),
+            (7, self._on_state_changed),
+        ):
+            handler = _ComHandler(cb)
+            self._handlers.append(handler)
+            token = ctypes.c_int64()
+            _com_call(
+                self._op_ptr,
+                vtable_idx,
+                ctypes.c_long,
+                (ctypes.c_void_p, handler.ptr),
+                (ctypes.POINTER(ctypes.c_int64), ctypes.byref(token)),
+            )
+
+    def _poll_metrics(self):
+        if not self._op_ptr:
+            return
+        total = ctypes.c_int64(0)
+        received = ctypes.c_int64(0)
+        if _com_call(self._op_ptr, 12, ctypes.c_long, (ctypes.POINTER(ctypes.c_int64), ctypes.byref(total))) >= 0:
+            self._total = max(0, int(total.value))
+        if _com_call(self._op_ptr, 13, ctypes.c_long, (ctypes.POINTER(ctypes.c_int64), ctypes.byref(received))) >= 0:
+            self._received = max(0, int(received.value))
+
+    def _on_bytes_changed(self, _sender, _args):
+        prev_total = self._total
+        self._poll_metrics()
+        if self._total != prev_total:
+            self.totalBytesChanged.emit()
+        self.receivedBytesChanged.emit()
+
+    def _on_state_changed(self, _sender, _args):
+        if not self._op_ptr:
+            return
+        raw_state = ctypes.c_int(0)
+        if _com_call(self._op_ptr, 16, ctypes.c_long, (ctypes.POINTER(ctypes.c_int), ctypes.byref(raw_state))) >= 0:
+            self._state = self._STATE_MAP.get(
+                int(raw_state.value),
+                QWebEngineDownloadRequest.DownloadState.DownloadInterrupted,
+            )
+            self._poll_metrics()
+            self.stateChanged.emit(self._state)
+            if self.isFinished():
+                self.release()
+
+    def url(self) -> QUrl:
+        return QUrl(self._url)
+
+    def downloadFileName(self) -> str:
+        return os.path.basename(self._result_path) or "download"
+
+    def downloadDirectory(self) -> str:
+        return os.path.dirname(self._result_path)
+
+    def suggestedFileName(self) -> str:
+        return self.downloadFileName()
+
+    def receivedBytes(self) -> int:
+        return self._received
+
+    def totalBytes(self) -> int:
+        return self._total
+
+    def state(self):
+        return self._state
+
+    def isFinished(self) -> bool:
+        return self._state != QWebEngineDownloadRequest.DownloadState.DownloadInProgress
+
+    def pause(self):
+        if self._op_ptr:
+            _com_call(self._op_ptr, 19, ctypes.c_long)
+
+    def resume(self):
+        if self._op_ptr:
+            _com_call(self._op_ptr, 20, ctypes.c_long)
+
+    def cancel(self):
+        if self._op_ptr:
+            _com_call(self._op_ptr, 18, ctypes.c_long)
+        self._state = QWebEngineDownloadRequest.DownloadState.DownloadCancelled
+        self.stateChanged.emit(self._state)
+
+    def release(self):
+        if self._op_ptr:
+            _com_release(self._op_ptr)
+            self._op_ptr = 0
+        self._handlers.clear()
 
 
 def _com_call(obj_ptr: int, vtable_index: int, restype, *argtypes_and_args):
@@ -102,6 +274,8 @@ class WebView2Host(QWidget):
     loadStarted = pyqtSignal()
     loadFinished = pyqtSignal(bool)
     iconChanged = pyqtSignal(object)
+    new_window_requested = pyqtSignal(QUrl)
+    download_started = pyqtSignal(object)
     backend_unavailable = pyqtSignal(str)
 
     def __init__(self, homepage="https://www.google.com", user_data_dir="", incognito=False, parent=None):
@@ -116,11 +290,14 @@ class WebView2Host(QWidget):
             self._user_data_dir = user_data_dir
         self._current_url = QUrl(homepage)
         self._pending_url = QUrl(homepage) if homepage else QUrl()
+        self._pending_html = None
         self._title = "Yeni Sekme"
         self._loader = None
         self._env_ptr = 0
         self._controller_ptr = 0
         self._webview_ptr = 0
+        self._webview4_ptr = 0
+        self._download_resolver = None
         self._handlers = []
         self._tokens = []
         self._initializing = False
@@ -265,6 +442,17 @@ class WebView2Host(QWidget):
         _com_call(self._controller_ptr, 4, ctypes.c_long, (wintypes.BOOL, True))  # put_IsVisible
         self._sync_bounds()
 
+        if self._pending_html is not None:
+            html_content = self._pending_html
+            self._pending_html = None
+            _com_call(
+                self._webview_ptr,
+                6,  # NavigateToString
+                ctypes.c_long,
+                (ctypes.c_wchar_p, html_content),
+            )
+            return
+
         target = self._pending_url.toString() if self._pending_url.isValid() else self._homepage
         if target:
             self._navigate_raw(target)
@@ -276,6 +464,7 @@ class WebView2Host(QWidget):
             (7, self._on_navigation_starting),   # add_NavigationStarting
             (11, self._on_source_changed),       # add_SourceChanged
             (15, self._on_navigation_completed), # add_NavigationCompleted
+            (44, self._on_new_window_requested), # add_NewWindowRequested
             (46, self._on_title_changed),        # add_DocumentTitleChanged
         ]
         for vtable_idx, cb in events:
@@ -291,23 +480,91 @@ class WebView2Host(QWidget):
             )
             self._tokens.append((vtable_idx + 1, token))
 
+        wv4 = _com_query_interface(self._webview_ptr, IID_ICOREWEBVIEW2_4)
+        if wv4:
+            self._webview4_ptr = wv4
+            dl_handler = _ComHandler(self._on_download_starting)
+            self._handlers.append(dl_handler)
+            dl_token = ctypes.c_int64()
+            _com_call(
+                self._webview4_ptr,
+                71,  # add_DownloadStarting
+                ctypes.c_long,
+                (ctypes.c_void_p, dl_handler.ptr),
+                (ctypes.POINTER(ctypes.c_int64), ctypes.byref(dl_token)),
+            )
+
+    def set_download_resolver(self, resolver):
+        """Register a callback(url_str, suggested_path) -> (target_path | None, cancel: bool)."""
+        self._download_resolver = resolver
+
+    def _on_new_window_requested(self, _sender, args_ptr):
+        if not args_ptr:
+            return
+        uri = _com_get_wstr(args_ptr, 3)  # get_Uri
+        _com_call(args_ptr, 5, ctypes.c_long, (wintypes.BOOL, True))  # put_Handled
+        if uri:
+            self.new_window_requested.emit(QUrl(uri))
+
+    def _on_download_starting(self, _sender, args_ptr):
+        if not args_ptr:
+            return
+        op_ptr = ctypes.c_void_p()
+        hr = _com_call(
+            args_ptr,
+            3,  # get_DownloadOperation
+            ctypes.c_long,
+            (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(op_ptr)),
+        )
+        if hr < 0 or not op_ptr.value:
+            return
+        suggested_path = _com_get_wstr(args_ptr, 6)  # get_ResultFilePath
+        url_str = _com_get_wstr(op_ptr.value, 9)     # get_Uri
+        _com_call(args_ptr, 9, ctypes.c_long, (wintypes.BOOL, True))  # put_Handled (hide Edge popup)
+
+        target_path = suggested_path
+        should_cancel = False
+        if callable(self._download_resolver):
+            try:
+                resolved, should_cancel = self._download_resolver(url_str, suggested_path)
+                if resolved:
+                    target_path = resolved
+            except Exception:
+                logger.exception("WebView2 download resolver error")
+
+        if should_cancel:
+            _com_call(args_ptr, 5, ctypes.c_long, (wintypes.BOOL, True))  # put_Cancel
+            _com_release(op_ptr.value)
+            return
+
+        if target_path and target_path != suggested_path:
+            _com_call(args_ptr, 7, ctypes.c_long, (ctypes.c_wchar_p, target_path))  # put_ResultFilePath
+
+        adapter = WebView2DownloadAdapter(op_ptr.value, url_str, target_path or suggested_path, parent=self)
+        _com_release(op_ptr.value)
+        self.download_started.emit(adapter)
+
     def _on_navigation_starting(self, _sender, _args):
         self.loadStarted.emit()
 
     def _on_source_changed(self, _sender, _args):
         if not self._webview_ptr:
             return
-        uri_ptr = ctypes.c_wchar_p()
+        uri_ptr = ctypes.c_void_p()
         hr = _com_call(
             self._webview_ptr,
             4,  # get_Source
             ctypes.c_long,
-            (ctypes.POINTER(ctypes.c_wchar_p), ctypes.byref(uri_ptr)),
+            (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(uri_ptr)),
         )
         if hr >= 0 and uri_ptr.value:
-            self._current_url = QUrl(uri_ptr.value)
-            _free_cotaskmem_str(ctypes.cast(uri_ptr, ctypes.c_void_p).value)
-            self.urlChanged.emit(QUrl(self._current_url))
+            try:
+                uri_text = ctypes.wstring_at(uri_ptr.value)
+            finally:
+                _free_cotaskmem_str(uri_ptr.value)
+            if uri_text:
+                self._current_url = QUrl(uri_text)
+                self.urlChanged.emit(QUrl(self._current_url))
 
     def _on_navigation_completed(self, _sender, _args):
         self._refresh_nav_state()
@@ -317,16 +574,19 @@ class WebView2Host(QWidget):
     def _on_title_changed(self, _sender, _args):
         if not self._webview_ptr:
             return
-        title_ptr = ctypes.c_wchar_p()
+        title_ptr = ctypes.c_void_p()
         hr = _com_call(
             self._webview_ptr,
             48,  # get_DocumentTitle
             ctypes.c_long,
-            (ctypes.POINTER(ctypes.c_wchar_p), ctypes.byref(title_ptr)),
+            (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(title_ptr)),
         )
-        if hr >= 0 and title_ptr.value is not None:
-            self._title = str(title_ptr.value) or "Yeni Sekme"
-            _free_cotaskmem_str(ctypes.cast(title_ptr, ctypes.c_void_p).value)
+        if hr >= 0 and title_ptr.value:
+            try:
+                title_text = ctypes.wstring_at(title_ptr.value)
+            finally:
+                _free_cotaskmem_str(title_ptr.value)
+            self._title = str(title_text) or "Yeni Sekme"
             self.titleChanged.emit(self._title)
 
     def _refresh_nav_state(self):
@@ -363,6 +623,7 @@ class WebView2Host(QWidget):
 
     def setUrl(self, url: QUrl):
         qurl = QUrl(url)
+        self._pending_html = None
         self._pending_url = qurl
         self._current_url = qurl
         if self._webview_ptr:
@@ -374,12 +635,15 @@ class WebView2Host(QWidget):
         if base_url is not None:
             self._current_url = QUrl(base_url)
         if self._webview_ptr:
+            self._pending_html = None
             _com_call(
                 self._webview_ptr,
                 6,  # NavigateToString
                 ctypes.c_long,
                 (ctypes.c_wchar_p, html),
             )
+        else:
+            self._pending_html = html
 
     def url(self) -> QUrl:
         return QUrl(self._current_url)
@@ -428,6 +692,29 @@ class WebView2Host(QWidget):
         if self._webview_ptr:
             _com_call(self._webview_ptr, 51, ctypes.c_long)
 
+    def execute_script(self, script: str):
+        if self._webview_ptr:
+            _com_call(
+                self._webview_ptr,
+                29,  # ExecuteScript
+                ctypes.c_long,
+                (ctypes.c_wchar_p, script),
+                (ctypes.c_void_p, None),
+            )
+
+    def find_text(self, query: str, backward: bool = False):
+        if not self._webview_ptr:
+            return
+        if not query:
+            self.execute_script("window.getSelection && window.getSelection().removeAllRanges();")
+            return
+        js = f"window.find({json.dumps(query)}, false, {'true' if backward else 'false'}, true);"
+        self.execute_script(js)
+
+    def print_page(self):
+        if self._webview_ptr:
+            self.execute_script("window.print();")
+
     def closeEvent(self, event):
         self.dispose()
         super().closeEvent(event)
@@ -443,6 +730,9 @@ class WebView2Host(QWidget):
                 pass
             _com_release(self._controller_ptr)
             self._controller_ptr = 0
+        if self._webview4_ptr:
+            _com_release(self._webview4_ptr)
+            self._webview4_ptr = 0
         if self._webview_ptr:
             _com_release(self._webview_ptr)
             self._webview_ptr = 0

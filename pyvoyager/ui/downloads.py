@@ -1,8 +1,8 @@
 import os
 import time
 
-from PyQt6.QtCore import QRectF, QSettings, QSize, QTimer, Qt
-from PyQt6.QtGui import QColor, QFont, QMovie, QPainter, QPixmap
+from PyQt6.QtCore import QRectF, QSettings, QSize, QTimer, Qt, QUrl
+from PyQt6.QtGui import QColor, QDesktopServices, QFont, QMovie, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -125,6 +125,12 @@ class DownloadItem(QWidget):
         self.pause_button.setToolTip("Duraklat")
         self.pause_button.setAccessibleName("Duraklat")
         self.pause_button.clicked.connect(self.toggle_pause_resume)
+        self.open_button = QPushButton("Aç")
+        self.open_button.clicked.connect(self.open_downloaded_file)
+        self.open_button.hide()
+        self.reveal_button = QPushButton("Klasörde göster")
+        self.reveal_button.clicked.connect(self.reveal_downloaded_file)
+        self.reveal_button.hide()
         self.remove_button = QPushButton("Kaldır")
         self.remove_button.setIcon(voyager_icon("close", self.theme))
         self.remove_button.clicked.connect(lambda: self.panel.remove_download(self))
@@ -134,6 +140,8 @@ class DownloadItem(QWidget):
         layout.addWidget(self.progress)
         layout.addWidget(self.info)
         layout.addWidget(self.pause_button)
+        layout.addWidget(self.open_button)
+        layout.addWidget(self.reveal_button)
         layout.addWidget(self.remove_button)
 
         self.timer = QTimer(self)
@@ -211,11 +219,28 @@ class DownloadItem(QWidget):
         self.label.setText(f"{filename} - {labels[result]}")
         self.pause_button.hide()
         if result == "interrupted":
-            reason = self.download.interruptReasonString()
+            reason = self.download.interruptReasonString() if hasattr(self.download, "interruptReasonString") else ""
             self.info.setText(f"Hata: {reason}" if reason else "İndirme yarıda kesildi")
         else:
             self.info.setText("Tamamlandı" if result == "completed" else "İndirme iptal edildi")
+        if result == "completed":
+            self.open_button.show()
+            self.reveal_button.show()
         self.remove_button.setVisible(True)
+
+    def _downloaded_file_path(self) -> str:
+        folder = self.download.downloadDirectory() or ""
+        fname = os.path.basename(self.download.downloadFileName())
+        return os.path.join(folder, fname) if folder else fname
+
+    def open_downloaded_file(self):
+        path = self._downloaded_file_path()
+        if path and os.path.isfile(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def reveal_downloaded_file(self):
+        from .internal_pages import reveal_in_file_manager
+        reveal_in_file_manager(self._downloaded_file_path())
 
 
 class DownloadsBar(QFrame):

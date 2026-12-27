@@ -8,7 +8,9 @@ from http.client import HTTPConnection
 import websocket
 from PyQt6.QtCore import QThread
 
-APP_VERSION = "0.2.1"
+from .spectre import SPECTRE_THEME_COLORS
+
+APP_VERSION = "0.3.0"
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_ASSETS_DIR = os.path.join(APP_ROOT, "assets")
 APP_ICON_PATH = os.path.join(APP_ASSETS_DIR, "brand", "PyVoyager-Logo.ico")
@@ -27,11 +29,7 @@ THEME_COLORS = {
         "text": "#F8E9E8", "muted": "#C7A5A8", "border": "#51333D",
         "accent": "#E66B70", "selected_text": "#260D12",
     },
-    "spectre": {
-        "window": "#100D1C", "surface": "#1D1830", "raised": "#302344",
-        "text": "#F0E9FF", "muted": "#B7A8D1", "border": "#493760",
-        "accent": "#BD8CFF", "selected_text": "#1C102D",
-    },
+    "spectre": dict(SPECTRE_THEME_COLORS),
     "light": {
         "window": "#E9F0F5", "surface": "#FFFFFF", "raised": "#DCE8EF",
         "text": "#182C40", "muted": "#50677B", "border": "#B6C9D6",
@@ -41,9 +39,8 @@ THEME_COLORS = {
 
 
 def spectre_available(today=None):
-    """Season runs from December 25 until February 25, local time."""
-    today = today or date.today()
-    return (today.month, today.day) >= (12, 25) or (today.month, today.day) < (2, 25)
+    """Spectre Corruption (Roblox Forsaken edition) is always selectable."""
+    return True
 
 
 def valid_theme(theme, today=None):
@@ -84,7 +81,6 @@ def configure_remote_debugging():
         "WebShare,AutofillEnableExpirationDateImprovements,"
         "OptimizationHints,MediaRouter,DialMediaRouteProvider",
         "--disable-background-networking",
-        "--disable-client-side-phishing-detection",
         "--disable-sync",
         "--metrics-recording-only",
         "--no-first-run",

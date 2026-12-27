@@ -1,5 +1,8 @@
 """Browser security settings, site permission labels, and tracker blocking."""
 
+import threading
+
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineSettings,
@@ -95,9 +98,17 @@ def is_third_party_tracker(request_url, first_party_url, resource_type=None):
 class TrackerBlocker(QWebEngineUrlRequestInterceptor):
     """Block known third-party ad/tracker requests before they hit the network."""
 
-    def __init__(self, enabled=True, parent=None):
+    blocked_count_changed = pyqtSignal(str, int)
+
+    def __init__(self, enabled=True, allowed_hosts=None, parent=None):
         super().__init__(parent)
+        self._lock = threading.Lock()
         self._enabled = bool(enabled)
+        self._allowed_hosts = {
+            str(h).rstrip(".").lower() for h in (allowed_hosts or ()) if str(h).strip()
+        }
+        self._blocked_by_host: dict[str, int] = {}
+        self._total_blocked = 0
 
     @property
     def enabled(self):
@@ -106,12 +117,63 @@ class TrackerBlocker(QWebEngineUrlRequestInterceptor):
     def set_enabled(self, enabled):
         self._enabled = bool(enabled)
 
+    @property
+    def total_blocked(self) -> int:
+        with self._lock:
+            return self._total_blocked
+
+    @property
+    def allowed_hosts(self) -> list[str]:
+        with self._lock:
+            return sorted(self._allowed_hosts)
+
+    def is_host_allowed(self, host: str) -> bool:
+        normalized = (host or "").rstrip(".").lower()
+        if not normalized:
+            return False
+        with self._lock:
+            return normalized in self._allowed_hosts
+
+    def set_host_allowed(self, host: str, allowed: bool):
+        normalized = (host or "").rstrip(".").lower()
+        if not normalized:
+            return
+        with self._lock:
+            if allowed:
+                self._allowed_hosts.add(normalized)
+            else:
+                self._allowed_hosts.discard(normalized)
+
+    def blocked_count_for_host(self, host: str) -> int:
+        normalized = (host or "").rstrip(".").lower()
+        if not normalized:
+            return 0
+        with self._lock:
+            return self._blocked_by_host.get(normalized, 0)
+
+    def reset_host_count(self, host: str):
+        normalized = (host or "").rstrip(".").lower()
+        if not normalized:
+            return
+        with self._lock:
+            self._blocked_by_host.pop(normalized, None)
+
     def interceptRequest(self, info):
         if not self._enabled:
             return
+        first_party = info.firstPartyUrl()
+        first_host = _normalize_host(first_party)
+        if first_host and self.is_host_allowed(first_host):
+            return
         if is_third_party_tracker(
             info.requestUrl(),
-            info.firstPartyUrl(),
+            first_party,
             info.resourceType(),
         ):
             info.block(True)
+            with self._lock:
+                self._total_blocked += 1
+                count = self._blocked_by_host.get(first_host, 0) + 1
+                if first_host:
+                    self._blocked_by_host[first_host] = count
+            self.blocked_count_changed.emit(first_host, count)

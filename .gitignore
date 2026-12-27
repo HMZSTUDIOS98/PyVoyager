@@ -20,6 +20,9 @@ installer-output/
 !.env.example
 *.pem
 *.key
+pyvoyager/login/client_secret_*.json
+pyvoyager/login/*token*.json
+client_secret_*.json
 
 # Editor and operating-system files
 .vscode/

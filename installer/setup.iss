@@ -1,6 +1,6 @@
 #define MyAppName "PyVoyager"
-#define MyAppVersion "0.2.1"
-#define MyAppNumericVersion "0.2.1.0"
+#define MyAppVersion "0.3.0"
+#define MyAppNumericVersion "0.3.0.0"
 #define MyAppPublisher "HMZSTUDIOS98"
 #define MyAppExeName "PyVoyager.exe"
 #define MyAppId "{{C9D53D08-5171-4E9F-88AC-9309A8C5931E}"
@@ -90,6 +90,7 @@ Root: HKLM; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueN
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "PyVoyager'ı başlat"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: IsAutoUpdateMode
 
 [Code]
 var
@@ -109,6 +110,11 @@ var
 function UninstallKeyPath(): String;
 begin
   Result := 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}_is1';
+end;
+
+function IsAutoUpdateMode(): Boolean;
+begin
+  Result := ExpandConstant('{param:PVUPDATE|0}') = '1';
 end;
 
 procedure DetectExistingInstallation();

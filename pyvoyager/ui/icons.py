@@ -129,6 +129,10 @@ _SHAPES = {
     "updates": '<path d="M20 7v5h-5M4.5 9a8 8 0 0 1 13.6-3L20 8M4 17v-5h5m10.5 3a8 8 0 0 1-13.6 3L4 16"/>',
     "share": '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.3 10.8 7.4-4.5m-7.4 7 7.4 4.5"/>',
     "translate": '<path d="M4 5h11M9.5 3v2m3.8 0c-.6 4.5-3.4 7.4-7.8 9m1-6c1.5 3.2 4 5.4 7.5 6.5M14 20l4-9 4 9m-6.5-3h5"/>',
+    "split": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+    "game": '<rect x="3" y="8" width="18" height="9" rx="4"/><path d="M7 12.5h4M9 10.5v4"/><circle cx="15.5" cy="11.5" r="0.8"/><circle cx="17.5" cy="13.5" r="0.8"/>',
+    "media": '<circle cx="12" cy="12" r="9"/><path d="m10 8.5 6 3.5-6 3.5z"/>',
+    "sleep": '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
 }
 
 
@@ -165,18 +169,50 @@ def theme_swatch_icon(theme):
     return QIcon(pixmap)
 
 
-def icon(name: str, theme: str = "dark", *, accent: bool = False) -> QIcon:
+def spectre_phase_icon(phase: int) -> QIcon:
+    """Return the dedicated SVG badge icon for Spectre phase 1..4."""
+    phase_num = max(1, min(4, int(phase)))
+    asset = os.path.join(runtime.APP_ASSETS_DIR, "icons", "spectre", f"week{phase_num}.svg")
+    if os.path.isfile(asset):
+        with open(asset, encoding="utf-8") as source:
+            svg = source.read()
+        renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+        pixmap = QPixmap(48, 48)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        renderer.render(painter)
+        painter.end()
+        return QIcon(pixmap)
+    return theme_swatch_icon("spectre")
+
+
+def icon(name: str, theme: str = "dark", *, accent: bool = False, spectre_phase: int | None = None) -> QIcon:
     """Render a crisp, theme-aware outline icon with a small brand accent."""
-    colors = {
-        "dark": {"line": "#DCEAFB", "accent": "#72D8C5"},
-        "light": {"line": "#28465D", "accent": "#16786B"},
-        "forsaken": {"line": "#F8E9E8", "accent": "#E66B70"},
-        "spectre": {"line": "#F0E9FF", "accent": "#BD8CFF"},
-    }.get(theme, {"line": "#DCEAFB", "accent": "#72D8C5"})
+    active_phase = None
+    if theme == "spectre":
+        from ..core.spectre import resolve_spectre_phase, spectre_theme_colors
+        if spectre_phase is None:
+            s = QSettings("PyVoyager", "PyVoyager")
+            active_phase = resolve_spectre_phase(
+                str(s.value("appearance/spectre_phase", "auto")),
+                str(s.value("appearance/spectre_started", "")),
+            )
+        else:
+            active_phase = max(1, min(4, int(spectre_phase)))
+        sc = spectre_theme_colors(active_phase)
+        colors = {"line": sc["text"], "accent": sc["accent"]}
+    else:
+        colors = {
+            "dark": {"line": "#DCEAFB", "accent": "#72D8C5"},
+            "light": {"line": "#28465D", "accent": "#16786B"},
+            "forsaken": {"line": "#F8E9E8", "accent": "#E66B70"},
+        }.get(theme, {"line": "#DCEAFB", "accent": "#72D8C5"})
+
     section_names = {"general", "appearance", "tabs", "downloads", "extensions", "updates", "loading"}
     section = name.removeprefix("section_") if name.startswith("section_") else ""
     asset = os.path.join(runtime.APP_ASSETS_DIR, "icons", "sections", section + ".svg")
-    if section in section_names and os.path.isfile(asset):
+    if section in section_names and os.path.isfile(asset) and theme != "spectre":
         with open(asset, encoding="utf-8") as source:
             svg = source.read().replace("#DCEAFB", colors["line"]).replace("#72D8C5", colors["accent"])
     else:
@@ -186,13 +222,28 @@ def icon(name: str, theme: str = "dark", *, accent: bool = False) -> QIcon:
             shape = _SHAPES.get(name, _SHAPES["more"])
         if name == "more":
             shape = shape % ((colors["line"],) * 3)
-        # The accent follows the active theme.
         accent_path = '<circle cx="12" cy="5" r="1.7" fill="%s"/>' % colors["accent"]
+        corruption_layer = ""
+        if active_phase == 2:
+            corruption_layer = (
+                f'<path d="M4 19 20 5" fill="none" stroke="{colors["accent"]}" '
+                'stroke-width="1.1" stroke-dasharray="3 2" opacity="0.65"/>'
+            )
+        elif active_phase == 3:
+            corruption_layer = (
+                f'<circle cx="12" cy="12" r="10.4" fill="none" stroke="{colors["accent"]}" '
+                'stroke-width="1.1" stroke-dasharray="4 3" opacity="0.72"/>'
+            )
+        elif active_phase == 4:
+            corruption_layer = (
+                f'<g transform="translate(1.2,-0.8)" fill="none" stroke="{colors["accent"]}" '
+                f'stroke-width="1.4" opacity="0.62">{shape}</g>'
+            )
         svg = (
             '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">'
-            '<g fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" '
+            '%s<g fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" '
             'stroke-linejoin="round">%s</g>%s</svg>'
-            % (colors["line"], shape, accent_path if accent else "")
+            % (corruption_layer, colors["line"], shape, accent_path if accent else "")
         )
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     pixmap = QPixmap(48, 48)

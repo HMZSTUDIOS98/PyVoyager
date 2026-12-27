@@ -1,4 +1,5 @@
 import logging
+import time
 
 from PyQt6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter
@@ -182,6 +183,10 @@ class VoyagerTabWidget(QWidget):
         self._toolbar = None
         self._tabs_closable = False
         self._close_buttons = {}
+        self._hovered_tab_index = -1
+        self._tab_bar.setMouseTracking(True)
+        self._tab_bar.installEventFilter(self)
+        self._tab_bar.currentChanged.connect(lambda _idx: self._refresh_close_buttons())
         self._closing_page = None
         self._pending_closes = []
         self._stack = QStackedWidget(self)
@@ -293,8 +298,24 @@ class VoyagerTabWidget(QWidget):
             side = QTabBar.ButtonPosition.RightSide
             if self._tab_bar.tabButton(index, side) is not button:
                 self._tab_bar.setTabButton(index, side, button)
-            button.show()
-            button.raise_()
+            visible = index == self.currentIndex() or index == self._hovered_tab_index
+            button.setVisible(visible)
+            if visible:
+                button.raise_()
+
+    def eventFilter(self, obj, event):
+        if obj is self._tab_bar:
+            etype = event.type()
+            if etype == QEvent.Type.MouseMove:
+                hovered = self._tab_bar.tabAt(event.position().toPoint())
+                if hovered != self._hovered_tab_index:
+                    self._hovered_tab_index = hovered
+                    self._refresh_close_buttons()
+            elif etype == QEvent.Type.Leave:
+                if self._hovered_tab_index != -1:
+                    self._hovered_tab_index = -1
+                    self._refresh_close_buttons()
+        return super().eventFilter(obj, event)
 
     def addTab(self, widget, *args):
         index = self._stack.addWidget(widget)
@@ -527,6 +548,9 @@ class BrowserTab(QWidget):
 
         self.pinned = False
         self.is_webview2 = False
+        self.sleeping = False
+        self._sleep_url = ""
+        self.last_active_at = time.monotonic()
 
         if engine == ENGINE_WEBVIEW2:
             host = WebView2Host(
@@ -563,6 +587,31 @@ class BrowserTab(QWidget):
     def dispose(self):
         if hasattr(self.browser, "dispose"):
             self.browser.dispose()
+
+    def touch_activity(self):
+        self.last_active_at = time.monotonic()
+
+    def sleep_tab(self) -> bool:
+        if self.sleeping:
+            return False
+        current = self.browser.url().toString()
+        if not current.startswith(("http://", "https://")):
+            return False
+        self._sleep_url = current
+        self.sleeping = True
+        self.browser.setUrl(QUrl("about:blank"))
+        return True
+
+    def wake_tab(self) -> bool:
+        if not self.sleeping:
+            return False
+        target = self._sleep_url
+        self.sleeping = False
+        self._sleep_url = ""
+        self.touch_activity()
+        if target:
+            self.browser.setUrl(QUrl(target))
+        return True
 
     def navigate(self, url):
         self.browser.setUrl(QUrl(url))

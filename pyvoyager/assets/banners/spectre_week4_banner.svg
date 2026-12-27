@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 140">
+  <defs>
+    <linearGradient id="bg4" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#050204"/>
+      <stop offset="50%" stop-color="#19040A"/>
+      <stop offset="100%" stop-color="#3F0612"/>
+    </linearGradient>
+    <radialGradient id="rift4" cx="0.83" cy="0.5" r="0.34">
+      <stop offset="0%" stop-color="#FF1E38" stop-opacity="0.78"/>
+      <stop offset="45%" stop-color="#991B1B" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#050204" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="920" height="140" fill="url(#bg4)"/>
+  <rect width="920" height="140" fill="url(#rift4)"/>
+  <!-- Shattered lobby shards & void rift -->
+  <g transform="translate(690, 12)">
+    <polygon points="75,6 92,48 82,112 66,68" fill="#050204" stroke="#FF1E38" stroke-width="2.4"/>
+    <polygon points="22,36 52,22 48,54 18,60" fill="#1A040A" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <polygon points="108,24 148,38 136,68 102,52" fill="#1A040A" stroke="#FF1E38" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <polygon points="28,82 58,76 50,108 16,102" fill="#120307" stroke="#EF4444" stroke-width="1.6"/>
+    <polygon points="102,78 142,88 128,114 96,104" fill="#120307" stroke="#FF1E38" stroke-width="1.6"/>
+    <!-- Glitch bars -->
+    <rect x="-40" y="34" width="62" height="3" fill="#FF1E38" opacity="0.6"/>
+    <rect x="115" y="64" width="54" height="2.5" fill="#FFF1F2" opacity="0.5"/>
+    <rect x="4" y="96" width="84" height="2" fill="#FF1E38" opacity="0.45"/>
+  </g>
+</svg>

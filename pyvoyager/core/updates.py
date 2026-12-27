@@ -111,6 +111,10 @@ class UpdateController(QObject):
         self._hasher = hashlib.sha256()
         self._download_error = ""
         request = QNetworkRequest(url)
+        request.setAttribute(
+            QNetworkRequest.Attribute.RedirectPolicyAttribute,
+            QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy,
+        )
         request.setRawHeader(b"User-Agent", f"PyVoyager/{APP_VERSION}".encode("ascii"))
         self._download_reply = self.network.get(request)
         self._download_reply.readyRead.connect(self._write_download_chunk)

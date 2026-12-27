@@ -1,7 +1,7 @@
 import json
 import os
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QSettings, QUrl
+from PyQt6.QtCore import QRectF, QSize, Qt, QSettings, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PyQt6.QtWidgets import (
@@ -30,8 +30,10 @@ from PyQt6.QtWidgets import (
 from ..core.default_browser import is_default_browser, open_default_apps_settings
 from ..core.engine import ENGINE_QT, ENGINE_WEBVIEW2, resolve_engine_status
 from ..core.runtime import APP_ASSETS_DIR, APP_VERSION, THEME_COLORS, default_idm_executable, spectre_available
+from ..core.spectre import SPECTRE_PHASES, resolve_spectre_phase, spectre_theme_colors
+from ..login import circular_avatar_icon, google_logo_icon
 from ..core.updater import DEFAULT_GITHUB_REPOSITORY, is_newer_version
-from .icons import icon as voyager_icon, theme_swatch_icon
+from .icons import icon as voyager_icon, spectre_phase_icon, theme_swatch_icon
 from .downloads import DownloadSpinner
 
 
@@ -66,6 +68,18 @@ class SettingsBanner(QWidget):
         self.description = description
         self.theme = theme
         self.banner_name = banner_name
+        self.spectre_phase = None
+        self.spectre_svg = None
+        if theme == "spectre":
+            s = QSettings("PyVoyager", "PyVoyager")
+            self.spectre_phase = resolve_spectre_phase(
+                str(s.value("appearance/spectre_phase", "auto")),
+                str(s.value("appearance/spectre_started", "")),
+            )
+            svg_path = os.path.join(APP_ASSETS_DIR, "banners", f"spectre_week{self.spectre_phase}_banner.svg")
+            if os.path.isfile(svg_path):
+                from PyQt6.QtSvg import QSvgRenderer
+                self.spectre_svg = QSvgRenderer(svg_path, self)
         self.art = QPixmap(os.path.join(APP_ASSETS_DIR, "banners", banner_name + "_banner.png"))
         self.setFixedHeight(132)
         self.setAccessibleName(title)
@@ -74,34 +88,44 @@ class SettingsBanner(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         bounds = QRectF(self.rect()).adjusted(0, 0, -1, -1)
-        gradient = QLinearGradient(bounds.topLeft(), bounds.bottomRight())
-        if self.theme in ("forsaken", "spectre"):
-            colors = THEME_COLORS[self.theme]
-            gradient.setColorAt(0, QColor(colors["window"]))
-            gradient.setColorAt(1, QColor(colors["raised"]))
-        else:
-            gradient.setColorAt(0, QColor("#19344A"))
-            gradient.setColorAt(1, QColor("#176B66"))
         from PyQt6.QtGui import QPainterPath
         path = QPainterPath()
-        path.addRoundedRect(bounds, 16, 16)
+        radius = 4 if self.spectre_phase == 4 else (8 if self.spectre_phase in (2, 3) else 16)
+        path.addRoundedRect(bounds, radius, radius)
         painter.setClipPath(path)
-        painter.fillRect(bounds, gradient)
-        if self.theme == "forsaken":
-            self._paint_forsaken_mark(painter, bounds)
-        elif not self.art.isNull():
-            # Keep the illustration at its original aspect ratio on wide windows.
-            source_width = min(190, self.art.width())
-            source = QRectF(self.art.width() - source_width, 0, source_width, self.art.height())
-            scale = min(bounds.height() / self.art.height(), bounds.width() * 0.32 / source_width)
-            target_width = source_width * scale
-            target_height = self.art.height() * scale
-            target = QRectF(bounds.right() - target_width, bounds.center().y() - target_height / 2,
-                            target_width, target_height)
-            painter.drawPixmap(target, self.art, source)
-        painter.setPen(QColor("#F09A84" if self.theme == "forsaken" else "#9AE6D2"))
+
+        if self.spectre_svg is not None and self.spectre_svg.isValid():
+            self.spectre_svg.render(painter, bounds)
+            colors = spectre_theme_colors(self.spectre_phase)
+            eyebrow = f"PYVOYAGER  /  {SPECTRE_PHASES[self.spectre_phase]['badge']}"
+            eyebrow_color = QColor(colors["accent"])
+        else:
+            gradient = QLinearGradient(bounds.topLeft(), bounds.bottomRight())
+            if self.theme == "forsaken":
+                colors = THEME_COLORS[self.theme]
+                gradient.setColorAt(0, QColor(colors["window"]))
+                gradient.setColorAt(1, QColor(colors["raised"]))
+            else:
+                gradient.setColorAt(0, QColor("#19344A"))
+                gradient.setColorAt(1, QColor("#176B66"))
+            painter.fillRect(bounds, gradient)
+            if self.theme == "forsaken":
+                self._paint_forsaken_mark(painter, bounds)
+            elif not self.art.isNull():
+                source_width = min(190, self.art.width())
+                source = QRectF(self.art.width() - source_width, 0, source_width, self.art.height())
+                scale = min(bounds.height() / self.art.height(), bounds.width() * 0.32 / source_width)
+                target_width = source_width * scale
+                target_height = self.art.height() * scale
+                target = QRectF(bounds.right() - target_width, bounds.center().y() - target_height / 2,
+                                target_width, target_height)
+                painter.drawPixmap(target, self.art, source)
+            eyebrow = "PYVOYAGER  /  AYARLAR"
+            eyebrow_color = QColor("#F09A84" if self.theme == "forsaken" else "#9AE6D2")
+
+        painter.setPen(eyebrow_color)
         painter.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
-        painter.drawText(22, 28, "PYVOYAGER  /  AYARLAR")
+        painter.drawText(22, 28, eyebrow)
         painter.setPen(QColor("#FFFFFF"))
         painter.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
         painter.drawText(22, 62, self.title)
@@ -188,6 +212,8 @@ class SettingsBanner(QWidget):
 
 
 class SettingsDialog(QDialog):
+    settings_changed = pyqtSignal()
+
     SEARCH_ENGINES = (
         ("Google", "https://www.google.com/search?q={query}"),
         ("Bing", "https://www.bing.com/search?q={query}"),
@@ -207,15 +233,29 @@ class SettingsDialog(QDialog):
         force_dark_pages=False,
         block_trackers=True,
         engine_backend=ENGINE_QT,
+        auth_manager=None,
+        on_google_sign_in=None,
+        on_google_sign_out=None,
         parent=None,
     ):
         super().__init__(parent)
+        self._auth_manager = auth_manager
+        self._on_google_sign_in = on_google_sign_in
+        self._on_google_sign_out = on_google_sign_out
         self.setWindowTitle("Ayarlar")
         self.resize(940, 720)
         self.setMinimumSize(860, 650)
         self._release_url = ""
         self.network_manager = QNetworkAccessManager(self)
-        colors = THEME_COLORS.get(theme, THEME_COLORS["dark"])
+        if theme == "spectre":
+            _s = QSettings("PyVoyager", "PyVoyager")
+            _phase = resolve_spectre_phase(
+                str(_s.value("appearance/spectre_phase", "auto")),
+                str(_s.value("appearance/spectre_started", "")),
+            )
+            colors = spectre_theme_colors(_phase)
+        else:
+            colors = THEME_COLORS.get(theme, THEME_COLORS["dark"])
         self.setStyleSheet(
             "QDialog { background: %(window)s; color: %(text)s; }"
             " QLabel, QCheckBox { color: %(text)s; }"
@@ -269,14 +309,27 @@ class SettingsDialog(QDialog):
         self.theme_combo.addItem(theme_swatch_icon("dark"), "Koyu", "dark")
         self.theme_combo.addItem(theme_swatch_icon("light"), "Açık", "light")
         self.theme_combo.addItem(theme_swatch_icon("forsaken"), "Forsaken", "forsaken")
-        self.theme_combo.addItem(theme_swatch_icon("spectre"), "Spectre Corruption" + ("" if spectre_available() else " · 25 Aralık"), "spectre")
-        if not spectre_available():
-            self.theme_combo.setToolTip("Spectre Corruption 25 Aralık–24 Şubat arasında seçilebilir.")
-        else:
-            self.theme_combo.setToolTip("Spectre Corruption 25 Şubat'ta sona erer.")
+        self.theme_combo.addItem(theme_swatch_icon("spectre"), "Spectre Corruption (Forsaken)", "spectre")
+        self.theme_combo.setToolTip("Spectre Corruption — Roblox Forsaken teması")
         theme_index = self.theme_combo.findData(theme)
         self.theme_combo.setCurrentIndex(max(theme_index, 0))
         self.theme_combo.remember_selection()
+
+        self.spectre_phase_combo = QComboBox()
+        self.spectre_phase_combo.addItem(theme_swatch_icon("spectre"), "Otomatik (Haftalık ilerleme: Week 1 → 4)", "auto")
+        for phase_num in (1, 2, 3, 4):
+            self.spectre_phase_combo.addItem(
+                spectre_phase_icon(phase_num),
+                SPECTRE_PHASES[phase_num]["label"],
+                str(phase_num),
+            )
+        saved_phase = str(QSettings("PyVoyager", "PyVoyager").value("appearance/spectre_phase", "auto"))
+        phase_idx = self.spectre_phase_combo.findData(saved_phase)
+        self.spectre_phase_combo.setCurrentIndex(max(0, phase_idx))
+        self.spectre_effects_check = QCheckBox("Spectre ses ve glitch efektlerini etkinleştir")
+        self.spectre_effects_check.setChecked(
+            QSettings("PyVoyager", "PyVoyager").value("appearance/spectre_effects", True, type=bool)
+        )
         self.loading_art_combo = QComboBox()
         self.loading_art_combo.addItem("Spawn", "spawn")
         self.loading_art_combo.addItem("Leafy", "leafy")
@@ -339,11 +392,15 @@ class SettingsDialog(QDialog):
         self.update_status = QLabel("GitHub Releases sürümünü denetler.")
         self.update_status.setWordWrap(True)
         self.check_update_button = QPushButton("Güncellemeleri denetle")
+        self.auto_install_updates_check = QCheckBox("Yeni sürümleri arka planda otomatik indir ve kur")
+        self.auto_install_updates_check.setChecked(
+            QSettings("PyVoyager", "PyVoyager").value("updates/auto_install", True, type=bool)
+        )
         self.check_update_button.clicked.connect(self.check_for_updates)
         self.open_release_button = QPushButton("GitHub sürüm sayfasını aç")
         self.open_release_button.setEnabled(False)
         self.open_release_button.clicked.connect(self.open_release_page)
-        self.clear_history_button = QPushButton("Gezinme geçmişini temizle")
+        self.clear_history_button = QPushButton("Tüm tarama verilerini ve oturumları temizle")
         self.clear_history_button.clicked.connect(self.clear_browsing_history)
         self.manage_extensions_button = QPushButton("Eklentileri yönet")
         self.manage_extensions_button.clicked.connect(self.open_extensions_manager)
@@ -373,6 +430,7 @@ class SettingsDialog(QDialog):
             "Güncellemeler": "Sürüm bilgilerini ve güncellemeleri görüntüle.",
             "Yükleme önizlemesi": "Leafy ve Spawn animasyonlarını üç hızda karşılaştır.",
         }
+        self._banners = []
         for title, icon_name, banner_name in page_specs:
             item = QListWidgetItem(voyager_icon(icon_name, theme, accent=True), title)
             item.setSizeHint(QSize(180, 48))
@@ -382,6 +440,7 @@ class SettingsDialog(QDialog):
             page_layout.setContentsMargins(18, 16, 18, 16)
             page_layout.setSpacing(16)
             art = SettingsBanner(title, descriptions[title], theme, banner_name)
+            self._banners.append(art)
             page_layout.addWidget(art)
 
             card = QFrame()
@@ -396,6 +455,22 @@ class SettingsDialog(QDialog):
             form.setVerticalSpacing(15)
 
             if title == "Genel":
+                account_row = QHBoxLayout()
+                account_row.setSpacing(12)
+                self.account_avatar_label = QLabel()
+                self.account_avatar_label.setFixedSize(36, 36)
+                self.account_avatar_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.account_info_label = QLabel()
+                self.account_info_label.setWordWrap(True)
+                self.account_action_button = QPushButton()
+                self.account_action_button.clicked.connect(self._handle_account_action)
+                account_row.addWidget(self.account_avatar_label)
+                account_row.addWidget(self.account_info_label, 1)
+                account_row.addWidget(self.account_action_button)
+                card_layout.addWidget(QLabel("Google Hesabı"))
+                card_layout.addLayout(account_row)
+                self.refresh_account_card()
+
                 card_layout.addWidget(QLabel("Gezinme"))
                 form.addRow("Ana sayfa", self.homepage_edit)
                 form.addRow("Arama motoru", self.search_engine_combo)
@@ -409,7 +484,9 @@ class SettingsDialog(QDialog):
             elif title == "Görünüm":
                 card_layout.addWidget(QLabel("Uygulama ve web görünümü"))
                 form.addRow("Renk teması", self.theme_combo)
+                form.addRow("Spectre aşaması", self.spectre_phase_combo)
                 card_layout.addLayout(form)
+                card_layout.addWidget(self.spectre_effects_check)
                 loading_area = QFrame()
                 loading_area.setObjectName("loadingArtArea")
                 loading_layout = QVBoxLayout(loading_area)
@@ -503,9 +580,10 @@ class SettingsDialog(QDialog):
                 form.addRow("Güncelleme kaynağı", self.github_repository_label)
                 form.addRow("Komut satırı", self.update_command_label)
                 card_layout.addLayout(form)
-                automatic_note = QLabel("PyVoyager açılışta ve uygulama açık kaldığı sürece saatte bir yeni sürümü denetler.")
+                automatic_note = QLabel("PyVoyager açılışta ve uygulama açık kaldığı sürece saatte bir yeni sürümü denetler; SHA-256 doğrulaması geçen kurulumları otomatik indirebilir.")
                 automatic_note.setObjectName("settingsNote")
                 automatic_note.setWordWrap(True)
+                card_layout.addWidget(self.auto_install_updates_check)
                 card_layout.addWidget(automatic_note)
                 card_layout.addWidget(self.update_status)
                 update_buttons = QHBoxLayout()
@@ -520,12 +598,42 @@ class SettingsDialog(QDialog):
 
         self._section_icon_names = [icon_name for _, icon_name, _ in page_specs]
         self.theme_combo.currentIndexChanged.connect(self.preview_navigation_theme)
+        self.spectre_phase_combo.currentIndexChanged.connect(
+            lambda _idx: self.preview_navigation_theme(self.theme_combo.currentIndex())
+        )
+        for combo in (
+            self.theme_combo,
+            self.spectre_phase_combo,
+            self.loading_art_combo,
+            self.loading_speed_combo,
+            self.search_engine_combo,
+            self.engine_combo,
+        ):
+            combo.currentIndexChanged.connect(lambda *_: self.settings_changed.emit())
+        for check in (
+            self.spectre_effects_check,
+            self.force_dark_pages_check,
+            self.restore_tabs_check,
+            self.block_trackers_check,
+            self.ask_download_location_check,
+            self.use_idm_check,
+            self.auto_install_updates_check,
+        ):
+            check.toggled.connect(lambda *_: self.settings_changed.emit())
+        for edit in (
+            self.homepage_edit,
+            self.download_directory_edit,
+            self.idm_executable_edit,
+        ):
+            edit.editingFinished.connect(lambda *_: self.settings_changed.emit())
+
         self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.navigation.setCurrentRow(0)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
+        self.button_box = buttons
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -578,6 +686,34 @@ class SettingsDialog(QDialog):
             % colors
         )
 
+    def refresh_account_card(self):
+        account = self._auth_manager.account if self._auth_manager is not None else None
+        if account is not None:
+            avatar = circular_avatar_icon(self._auth_manager.avatar_cache_path(), 34)
+            if avatar is not None:
+                self.account_avatar_label.setPixmap(avatar.pixmap(34, 34))
+            else:
+                self.account_avatar_label.setPixmap(google_logo_icon(24).pixmap(24, 24))
+            self.account_info_label.setText(f"{account.display_name}\n{account.email}")
+            self.account_action_button.setText("Çıkış yap")
+            self.account_action_button.setIcon(QIcon())
+            self.account_action_button.setEnabled(callable(self._on_google_sign_out))
+        else:
+            self.account_avatar_label.setPixmap(google_logo_icon(24).pixmap(24, 24))
+            self.account_info_label.setText("Google hesabı bağlı değil\nProfilinizi ve avatarınızı göstermek için giriş yapın.")
+            self.account_action_button.setText("Google ile giriş yap")
+            self.account_action_button.setIcon(google_logo_icon(16))
+            self.account_action_button.setEnabled(callable(self._on_google_sign_in))
+
+    def _handle_account_action(self):
+        account = self._auth_manager.account if self._auth_manager is not None else None
+        if account is not None and callable(self._on_google_sign_out):
+            self._on_google_sign_out()
+            self.refresh_account_card()
+        elif account is None and callable(self._on_google_sign_in):
+            self._on_google_sign_in()
+            self.accept()
+
     def refresh_default_browser_status(self):
         if is_default_browser():
             self.default_browser_label.setText("PyVoyager şu anda varsayılan tarayıcınız.")
@@ -601,26 +737,65 @@ class SettingsDialog(QDialog):
                 "Ayarlar → Uygulamalar → Varsayılan uygulamalar yolundan PyVoyager'ı seçebilirsiniz.",
             )
 
+    def set_embedded_mode(self, embedded: bool = True):
+        """Hide Save/Cancel buttons when embedded in voyager://settings (changes apply live)."""
+        if hasattr(self, "button_box"):
+            self.button_box.setVisible(not embedded)
+
     def clear_browsing_history(self):
+        owner = self.parentWidget()
+        if owner is not None and hasattr(owner, "clear_browsing_data"):
+            if owner.clear_browsing_data():
+                self.clear_history_button.setText("Tüm veriler ve oturumlar temizlendi")
+                if hasattr(self, "refresh_account_card"):
+                    self.refresh_account_card()
+            return
         answer = QMessageBox.question(
             self,
-            "Geçmişi temizle",
-            "Kaydedilmiş gezinme geçmişi silinsin mi?",
+            "Tüm tarama verilerini temizle",
+            "Tüm gezinme geçmişi, site ziyaretleri, kayıtlı sekmeler ve Google hesap oturumu silinsin mi?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer == QMessageBox.StandardButton.Yes:
-            QSettings("PyVoyager", "PyVoyager").remove("history")
-            QSettings("PyVoyager", "PyVoyager").remove("site_visits")
-            self.clear_history_button.setText("Gezinme geçmişi temizlendi")
+            s = QSettings("PyVoyager", "PyVoyager")
+            for key in ("history", "site_visits", "session/tabs", "session/records", "session/selected", "zoom"):
+                s.remove(key)
+            s.sync()
+            if self._auth_manager is not None:
+                self._auth_manager.sign_out()
+                if hasattr(self, "refresh_account_card"):
+                    self.refresh_account_card()
+            self.clear_history_button.setText("Tüm veriler ve oturumlar temizlendi")
 
     def preview_navigation_theme(self, index):
         theme = self.theme_combo.itemData(index)
         if theme not in THEME_COLORS:
             return
-        colors = THEME_COLORS[theme]
+        phase = None
+        if theme == "spectre":
+            s = QSettings("PyVoyager", "PyVoyager")
+            phase = resolve_spectre_phase(
+                str(self.spectre_phase_combo.currentData() or "auto"),
+                str(s.value("appearance/spectre_started", "")),
+            )
+            colors = spectre_theme_colors(phase)
+        else:
+            colors = THEME_COLORS[theme]
         for row, name in enumerate(self._section_icon_names):
-            self.navigation.item(row).setIcon(voyager_icon(name, theme, accent=True))
+            self.navigation.item(row).setIcon(
+                voyager_icon(name, theme, accent=True, spectre_phase=phase)
+            )
+        for banner in getattr(self, "_banners", ()):
+            banner.theme = theme
+            banner.spectre_phase = phase
+            banner.spectre_svg = None
+            if theme == "spectre" and phase is not None:
+                svg_path = os.path.join(APP_ASSETS_DIR, "banners", f"spectre_week{phase}_banner.svg")
+                if os.path.isfile(svg_path):
+                    from PyQt6.QtSvg import QSvgRenderer
+                    banner.spectre_svg = QSvgRenderer(svg_path, banner)
+            banner.update()
         self.navigation.setStyleSheet(
             "QListWidget#settingsNavigation { background: %(surface)s; color: %(text)s;"
             " border: 1px solid %(border)s; border-radius: 12px; padding: 8px; outline: 0; }"
