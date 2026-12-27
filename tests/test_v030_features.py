@@ -51,8 +51,8 @@ class TestV030SecurityAndBugs(unittest.TestCase):
         flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
         self.assertNotIn("--disable-client-side-phishing-detection", flags)
 
-    def test_version_is_030(self):
-        self.assertEqual(runtime.APP_VERSION, "0.3.0")
+    def test_version_is_031(self):
+        self.assertEqual(runtime.APP_VERSION, "0.3.1")
 
 
 class TestGoogleAuth(unittest.TestCase):

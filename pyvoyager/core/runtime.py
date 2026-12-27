@@ -10,7 +10,7 @@ from PyQt6.QtCore import QThread
 
 from .spectre import SPECTRE_THEME_COLORS
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_ASSETS_DIR = os.path.join(APP_ROOT, "assets")
 APP_ICON_PATH = os.path.join(APP_ASSETS_DIR, "brand", "PyVoyager-Logo.ico")

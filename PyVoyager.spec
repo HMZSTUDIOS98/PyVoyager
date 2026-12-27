@@ -10,12 +10,27 @@ wv2_loader = project_dir / "pyvoyager" / "bin" / "WebView2Loader.dll"
 if wv2_loader.is_file():
     binaries.append((str(wv2_loader), "."))
 
+datas = [(str(project_dir / "pyvoyager" / "assets"), "pyvoyager/assets")]
+for secret_file in sorted((project_dir / "pyvoyager" / "login").glob("client_secret_*.json")):
+    datas.append((str(secret_file), "pyvoyager/login"))
+
 a = Analysis(
     [str(project_dir / "pyvoyager" / "__main__.py")],
     pathex=[str(project_dir)],
     binaries=binaries,
-    datas=[(str(project_dir / "pyvoyager" / "assets"), "pyvoyager/assets")],
-    hiddenimports=["PyQt6.QtMultimedia", "PyQt6.QtPrintSupport", "PyQt6.QtSvg"],
+    datas=datas,
+    hiddenimports=[
+        "PyQt6.QtMultimedia",
+        "PyQt6.QtPrintSupport",
+        "PyQt6.QtSvg",
+        "pyvoyager.core.default_browser",
+        "pyvoyager.core.engine",
+        "pyvoyager.core.spectre",
+        "pyvoyager.core.webview2",
+        "pyvoyager.login.google_auth",
+        "pyvoyager.ui.internal_pages",
+        "pyvoyager.ui.quick_tools",
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

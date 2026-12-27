@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 — Packaging & OAuth Bundling Fix
+
+### Fixed
+
+- Updated `PyVoyager.spec` to automatically bundle local `pyvoyager/login/client_secret_*.json` and all lazily imported `0.3.0` modules (`QtMultimedia`, `QtPrintSupport`, `QtSvg`, `spectre`, `internal_pages`, `quick_tools`, `google_auth`, `webview2`) into PyInstaller builds while keeping secrets out of Git.
+- Extended `find_client_secret_file()` to also check frozen executable directories (`pyvoyager/login` and `_internal/pyvoyager/login`).
+
 ## 0.3.0 — Accounts, Forsaken Spectre, WebView2 & Performance
 
 ### Added

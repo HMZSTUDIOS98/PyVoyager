@@ -204,6 +204,10 @@ def find_client_secret_file() -> str:
     meipass = getattr(sys, "_MEIPASS", "")
     if meipass:
         search_dirs.insert(0, os.path.join(meipass, "pyvoyager", "login"))
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        search_dirs.insert(0, os.path.join(exe_dir, "pyvoyager", "login"))
+        search_dirs.insert(1, os.path.join(exe_dir, "_internal", "pyvoyager", "login"))
     local_app = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
     if local_app:
         search_dirs.append(os.path.join(local_app, "auth"))
