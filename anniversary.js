@@ -1,4 +1,4 @@
-(() => {
+﻿(() => {
   'use strict';
 
   const root = document.documentElement;
@@ -13,7 +13,7 @@
     'The Spectre\'nin Followers of the Morning Star diyarından sağ çıkıp HMZtoHDD\'ye dönenlerin ortak duası: "Umarım OEM sürücü paketini seçmişimdir."',
     'Two Time ve Nightshade çiçeğinin gölgesinde bile tek gerçek değişmez: Çalışan sistemde hata çıkarsa çevrimdışı DISM onarımı her zaman hazırdır.',
     'Azurewrath (Sinbearer of Wrath) kadar öfkeli bir mavi ekranla karşılaşırsan panik yok — ISO temizleme profilleri ve onarım akışı seninle.',
-    'Spawn kültünün en eski yasası: "Birinci kurulum başarısızsa Oblation\'ı doldur." HMZtoHDD yasası: "Önce yedeğini al, sonra APPLY tuşuna bas."',
+    'Spawn kültünün en eski yasası: "Birinci kurulum başarısızsa Oblation\'ı doldur." PyVoyager yasası: "Sekmeleri sabitle, WARP DNS\'i açık tut, temiz kapat."',
     'Yıl dönümü yaması: Spawn amblemi GPU üzerinde kesintisiz dönüyor; 60fps canvas tuzağından sağ çıktık, disk sektörleri sapasağlam.'
   ];
 
@@ -45,7 +45,7 @@
     const hero = document.querySelector('main .hero');
     if (!hero || (page && page !== 'index.html') || showcase) return;
 
-    const studioName = root.dataset.studio || 'HMZtoHDD';
+    const studioName = root.dataset.studio || 'PyVoyager';
     showcase = document.createElement('section');
     showcase.className = 'anniversary-showcase';
     showcase.setAttribute('aria-labelledby', 'anniversary-title');
