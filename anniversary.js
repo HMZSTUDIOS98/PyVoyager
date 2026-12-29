@@ -91,9 +91,16 @@
     const memeBtn = showcase.querySelector('#anniversary-meme-btn');
     const portraitBtns = Array.from(showcase.querySelectorAll('.anniv-portrait-card[data-character]'));
 
-    let memeIdx = 0;
+    const storageKey = 'hmz_anniv_meme_idx:PyVoyager';
+    let lastIdx = -1;
+    try { lastIdx = Number(sessionStorage.getItem(storageKey)); } catch (e) {}
+    let memeIdx = Math.floor(Math.random() * memes.length);
+    if (memes.length > 1 && memeIdx === lastIdx) {
+      memeIdx = (memeIdx + 1 + Math.floor(Math.random() * (memes.length - 1))) % memes.length;
+    }
+    try { sessionStorage.setItem(storageKey, String(memeIdx)); } catch (e) {}
     const charClicks = { twotime: 0, azure: 0 };
-    memeText.textContent = memes[0];
+    memeText.textContent = memes[memeIdx];
 
     memeBtn.addEventListener('click', () => {
       memeIdx = (memeIdx + 1) % memes.length;
