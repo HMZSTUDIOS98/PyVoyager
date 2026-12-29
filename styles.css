@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #060913;
   --surface: #0c1324;
   --surface-2: #111b33;
@@ -161,7 +161,7 @@ a {
   border-radius: 50%;
   object-fit: contain;
   flex-shrink: 0;
-  animation: spawnSpin 18s linear infinite;
+  animation: spawnSpin 9s linear infinite;
 }
 
 .brand-tag {
@@ -330,7 +330,7 @@ html.anniversary-active .anniv-pill .status-dot {
   border-radius: 50%;
   object-fit: contain;
   flex-shrink: 0;
-  animation: spawnSpin 14s linear infinite;
+  animation: spawnSpin 7s linear infinite;
 }
 
 .status-dot {
