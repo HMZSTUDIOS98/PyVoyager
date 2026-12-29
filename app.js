@@ -1,31 +1,73 @@
 (() => {
-  // 2. Mobile Nav & Active Link
-  const btn = document.querySelector('.nav-toggle');
-  const nav = document.getElementById('main-nav');
-  if (btn && nav) {
-    const close = () => {
-      nav.classList.remove('open');
-      btn.setAttribute('aria-expanded', 'false');
-    };
-    btn.addEventListener('click', () => {
-      const open = nav.classList.toggle('open');
-      btn.setAttribute('aria-expanded', String(open));
-    });
-    nav.querySelectorAll('a').forEach((a) => a.addEventListener('click', close));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  'use strict';
 
-    const current = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
-    nav.querySelectorAll('a[data-page]').forEach((a) => {
-      if (a.dataset.page === current) a.classList.add('active');
+  // 1. Navigation Drawer & Active Page State
+  const navToggle = document.querySelector('.nav-toggle');
+  const nav = document.getElementById('main-nav');
+  const drawerQuery = window.matchMedia('(max-width: 960px)');
+
+  if (navToggle && nav) {
+    const closeNav = ({ restoreFocus = false } = {}) => {
+      if (!nav.classList.contains('open')) return;
+      nav.classList.remove('open');
+      navToggle.setAttribute('aria-expanded', 'false');
+      navToggle.setAttribute('aria-label', 'Menüyü aç');
+      if (restoreFocus) navToggle.focus();
+    };
+
+    const openNav = () => {
+      nav.classList.add('open');
+      navToggle.setAttribute('aria-expanded', 'true');
+      navToggle.setAttribute('aria-label', 'Menüyü kapat');
+    };
+
+    navToggle.addEventListener('click', () => {
+      if (nav.classList.contains('open')) {
+        closeNav();
+      } else {
+        openNav();
+      }
+    });
+
+    nav.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', () => closeNav());
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && nav.classList.contains('open')) {
+        closeNav({ restoreFocus: true });
+      }
+    });
+
+    document.addEventListener('pointerdown', (event) => {
+      if (!nav.classList.contains('open')) return;
+      if (nav.contains(event.target) || navToggle.contains(event.target)) return;
+      closeNav();
+    });
+
+    const handleBreakpoint = (mq) => {
+      if (!mq.matches) closeNav();
+    };
+    if (typeof drawerQuery.addEventListener === 'function') {
+      drawerQuery.addEventListener('change', handleBreakpoint);
+    }
+
+    const currentPage = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
+    nav.querySelectorAll('a[data-page]').forEach((link) => {
+      if (link.dataset.page.toLowerCase() === currentPage) {
+        link.classList.add('active');
+        link.setAttribute('aria-current', 'page');
+      }
     });
   }
 
-  // 3. Interactive Browser Mockup Tabs
+  // 2. Interactive Browser Mockup Showcase
   const mock = document.getElementById('browser-mock');
   const urlEl = document.getElementById('mock-url');
   const statusEl = document.getElementById('mock-status');
   const titleEl = document.getElementById('mock-title');
   const descEl = document.getElementById('mock-desc');
+  const noteEl = document.getElementById('mock-note');
 
   if (mock && urlEl && statusEl && titleEl && descEl) {
     const tabData = {
@@ -33,58 +75,124 @@
         url: 'https://hmzstudios98.github.io/PyVoyager/',
         status: 'WARP DNS Hazır',
         title: 'PyQt6 + Qt WebEngine',
-        desc: 'Sabitlenebilir sekmeler, yer imi içe/dışa aktarma ve temiz kapanış.',
+        desc: 'Sabitlenebilir sekmeler, yer imi içe/dışa aktarma ve arka planda hayalet süreç bırakmayan temiz kapanış.',
+        note: 'RAM tüketimi için kahve molası gerektirmez.'
       },
       hub: {
         url: 'https://hmzstudios98.github.io/',
-        status: 'Bağlı',
+        status: 'Stüdyo Bağlı',
         title: 'HMZSTUDIOS98 Ekosistemi',
-        desc: 'Ana stüdyo merkezi, sürümler, kanallar ve topluluk bağlantıları.',
+        desc: 'Ana stüdyo merkezi, açık kaynaklı araçlar, güncel sürümler ve topluluk bağlantıları tek çatı altında.',
+        note: 'Tüm kardeş projeler aynı açık kaynak disiplinini paylaşır.'
       },
       bookmarks: {
-        url: 'PyVoyager · Yer imleri',
-        status: 'Hazır',
-        title: 'Yer imi yönetimi',
-        desc: 'Yer imlerini düzenle, içe ve dışa aktar.',
-      },
+        url: 'pyvoyager://bookmarks',
+        status: 'JSON / HTML',
+        title: 'Taşınabilir Yer İmi Yönetimi',
+        desc: 'Yer imlerini sürükleyip düzenle; tek tıkla içe aktar veya yedek olarak dışa aktar.',
+        note: '“Daha sonra okurum” klasörünü yargılamaz.'
+      }
     };
 
-    mock.querySelectorAll('.mock-tab[data-tab]').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const d = tabData[tab.dataset.tab];
-        if (!d) return;
-        mock.querySelectorAll('.mock-tab').forEach((t) => t.classList.remove('is-selected'));
-        tab.classList.add('is-selected');
-        urlEl.textContent = d.url;
-        statusEl.textContent = d.status;
-        titleEl.textContent = d.title;
-        descEl.textContent = d.desc;
+    const tabs = Array.from(mock.querySelectorAll('.mock-tab[data-tab]'));
+
+    const activateTab = (tab, moveFocus = false) => {
+      const data = tabData[tab.dataset.tab];
+      if (!data) return;
+
+      tabs.forEach((btn) => {
+        const selected = btn === tab;
+        btn.classList.toggle('is-selected', selected);
+        btn.setAttribute('aria-selected', String(selected));
+        btn.setAttribute('tabindex', selected ? '0' : '-1');
+      });
+
+      urlEl.textContent = data.url;
+      statusEl.textContent = data.status;
+      titleEl.textContent = data.title;
+      descEl.textContent = data.desc;
+      if (noteEl) noteEl.textContent = data.note;
+      if (moveFocus) tab.focus();
+    };
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => activateTab(tab, false));
+
+      tab.addEventListener('keydown', (event) => {
+        let nextIndex = null;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = tabs.length - 1;
+
+        if (nextIndex !== null) {
+          event.preventDefault();
+          activateTab(tabs[nextIndex], true);
+        }
       });
     });
   }
 
-  // 4. Download Toast
+  // 3. Back-to-top Visibility
+  const toTop = document.querySelector('.to-top');
+  if (toTop) {
+    const syncToTop = () => {
+      toTop.classList.toggle('visible', window.scrollY > 280);
+    };
+    window.addEventListener('scroll', syncToTop, { passive: true });
+    syncToTop();
+  }
+
+  // 4. Download Feedback Toast
   const toast = document.createElement('div');
   toast.className = 'dl-toast';
   toast.setAttribute('role', 'status');
   toast.setAttribute('aria-live', 'polite');
-  toast.innerHTML =
-    '<div class="dl-toast-top">' +
-      '<strong>Anlayışla karşılıyoruz · PyVoyager indiriliyor</strong>' +
-      '<button type="button" class="dl-toast-close">Kapat</button>' +
-    '</div>' +
-    '<p>PyVoyager’ı denediğin için teşekkürler. İster yeni sürüm ister eski bir sürüm olsun, sabrın ve her türlü geri bildirimin bizim için çok değerli.</p>';
+
+  const topRow = document.createElement('div');
+  topRow.className = 'dl-toast-top';
+
+  const toastTitle = document.createElement('strong');
+  toastTitle.textContent = 'PyVoyager · İndirme başlatılıyor';
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'dl-toast-close';
+  closeBtn.textContent = 'Kapat';
+
+  const toastBody = document.createElement('p');
+  toastBody.textContent = '47 sekme açmadan önce bile hızlı. Kurulum ve geri bildirimlerin GitHub’da her zaman başımızın üstünde.';
+
+  topRow.append(toastTitle, closeBtn);
+  toast.append(topRow, toastBody);
   document.body.appendChild(toast);
 
-  let timer;
-  const hideToast = () => toast.classList.remove('show');
-  toast.querySelector('.dl-toast-close').addEventListener('click', hideToast);
+  let toastTimer = null;
+  const hideToast = () => {
+    toast.classList.remove('show');
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+  };
 
-  document.addEventListener('click', (e) => {
-    const link = e.target.closest('a[href*="/releases/download/"], a.dl-pill');
+  closeBtn.addEventListener('click', hideToast);
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href*="/releases/download/"], a[data-release-download], a[data-release-download-apk], a.dl-pill');
     if (!link) return;
-    clearTimeout(timer);
+
+    const isApk = link.hasAttribute('data-release-download-apk') || link.classList.contains('release-quick-download-apk') || link.classList.contains('release-btn-apk');
+    if (isApk) {
+      toastTitle.textContent = 'PyVoyager Android · APK hazırlanıyor';
+      toastBody.textContent = 'Cebinde gereksiz telemetri değil, sade web deneyimi taşı. GitHub sürüm paketi açılıyor.';
+    } else {
+      toastTitle.textContent = 'PyVoyager · İndirme başlatılıyor';
+      toastBody.textContent = 'Sekmeleri suçlamadan önce hafif bir tarayıcı dene. Deneyimin ve her geri bildirimin bizim için çok değerli.';
+    }
+
     toast.classList.add('show');
-    timer = setTimeout(hideToast, 6500);
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 6500);
   });
 })();

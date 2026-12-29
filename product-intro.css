@@ -1,3 +1,10 @@
+.product-intro,
+.product-intro *,
+.product-intro *::before,
+.product-intro *::after {
+  box-sizing: border-box;
+}
+
 .product-intro {
   position: fixed;
   inset: 0;
@@ -6,72 +13,275 @@
   max-width: none;
   max-height: none;
   margin: 0;
-  padding: 20px;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   border: 0;
-  overflow: auto;
-  color: #f4edf8;
-  background: radial-gradient(ellipse at 50% 42%, var(--pi-glow), #100d18 74%);
-  --pi-color: #c9b8ff;
-  --pi-glow: #332850;
+  overflow-x: hidden;
+  overflow-y: auto;
+  color: #eef6ff;
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background:
+    radial-gradient(ellipse 68% 50% at 50% 40%, rgba(0, 229, 255, 0.16), transparent 70%),
+    radial-gradient(ellipse 55% 45% at 72% 24%, rgba(56, 189, 248, 0.12), transparent 68%),
+    #060913;
+  --pi-color: #00e5ff;
+  --pi-accent: #38bdf8;
+  --pi-surface: #0c1324;
 }
-.product-intro.pi-storage { --pi-color: #e1b5eb; --pi-glow: #3b2647; }
-.product-intro[open] { display: grid; place-items: center; animation: piCurtain 4s ease both; }
-.product-intro::backdrop { background: #100d18; }
-.pi-stage { width: min(100%, 480px); text-align: center; }
-.pi-visual { width: min(82vw, 360px); margin: 0 auto; color: var(--pi-color); filter: drop-shadow(0 0 18px #ac89ed55); }
-.pi-art { display: block; width: 100%; height: auto; }
-.pi-orbit { transform-origin: center; animation: piTurn 18s linear infinite; }
-.pi-window, .pi-disk { animation: piReveal 1.2s ease both; transform-origin: center; }
-.pi-route { stroke-dasharray: 180; animation: piDraw 2.5s .5s both; }
-.pi-beacon { animation: piBeacon 1.2s 1.4s ease both; }
-.pi-tab { animation: piBeacon 1.5s .6s ease both; }
-.pi-scan { animation: piScan 2.8s .4s ease-in-out both; }
-.pi-kicker { color: var(--pi-color); font: 700 .72rem/1.5 monospace; letter-spacing: .2em; }
-.pi-stage h2 { margin: 4px 0; font-size: clamp(2.2rem, 8vw, 4rem); letter-spacing: -.055em; animation: piText .9s .35s both; }
-.pi-progress { width: min(75%, 260px); height: 3px; margin: 18px auto; overflow: hidden; background: #ffffff25; border-radius: 5px; }
-.pi-progress i { display: block; height: 100%; background: var(--pi-color); transform-origin: left; animation: piLoad 4s linear both; }
-.pi-skip { color: #f4edf8; background: #ffffff0c; border: 1px solid #ffffff35; border-radius: 30px; padding: 10px 18px; font: inherit; cursor: pointer; min-height: 44px; }
-.pi-skip:focus-visible { outline: 2px solid var(--pi-color); outline-offset: 3px; }
-@keyframes piCurtain { 0% { opacity: 0; } 8%, 88% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes piTurn { to { transform: rotate(360deg); } }
-@keyframes piReveal { from { opacity: 0; transform: translateY(12px) scale(.9); } to { opacity: 1; transform: none; } }
-@keyframes piDraw { from { stroke-dashoffset: 180; } to { stroke-dashoffset: 0; } }
-@keyframes piBeacon { 0%, 100% { opacity: 1; } 45% { opacity: .35; } }
-@keyframes piScan { 0% { transform: translateY(0); opacity: 0; } 15%, 80% { opacity: 1; } 100% { transform: translateY(95px); opacity: 0; } }
-@keyframes piText { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes piLoad { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@media (max-height: 540px) { .pi-visual { width: min(45vh, 280px); } .pi-progress { margin: 8px auto; } }
-@media (prefers-reduced-motion: reduce) { .product-intro { display: none !important; } }
+
+.product-intro::backdrop {
+  background: #060913;
+}
+
+.product-intro[open] {
+  display: grid;
+  place-items: center;
+  animation: piCurtain 4.2s ease both;
+}
+
+.product-intro.is-closing {
+  animation: piCloseFade 0.24s ease forwards;
+}
 
 .product-intro .pi-spawn {
-  position: absolute;
-  width: min(72vw, 440px);
-  height: auto;
-  max-height: 72vh;
-  object-fit: contain;
+  position: fixed;
   left: 50%;
   top: 46%;
+  width: min(68vw, 420px);
+  height: auto;
+  max-height: 68vh;
+  object-fit: contain;
   pointer-events: none;
   opacity: 0;
-  filter: drop-shadow(0 0 24px var(--pi-color));
-  animation: piSpawnReveal 3.8s ease both;
-}
-.product-intro .pi-stage { position: relative; z-index: 1; }
-@keyframes piSpawnReveal {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(.72) rotate(-12deg); }
-  32% { opacity: .22; transform: translate(-50%, -50%) scale(1) rotate(0); }
-  78% { opacity: .15; transform: translate(-50%, -50%) scale(1.05) rotate(5deg); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.1) rotate(7deg); }
+  filter: drop-shadow(0 0 26px rgba(0, 229, 255, 0.4));
+  animation: piSpawnReveal 4s ease both;
 }
 
-.pi-sound:not([hidden]) {
-  color: #f4edf8;
-  background: #382a4b;
-  border: 1px solid #c9b8ff;
-  border-radius: 30px;
-  padding: 10px 18px;
-  font: inherit;
+.pi-stage {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 480px);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.pi-visual {
+  position: relative;
+  width: min(80vw, 340px);
+  margin: 0 auto 4px;
+  color: var(--pi-color);
+}
+
+.pi-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 0 18px rgba(0, 229, 255, 0.26));
+}
+
+.pi-logo-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(6, 9, 19, 0.9);
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 22px rgba(0, 229, 255, 0.24);
+  transform: translate(-50%, -44%);
+  animation: piLogoPop 0.85s 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pi-logo-badge img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.pi-orbit {
+  transform-origin: center;
+  animation: piTurn 18s linear infinite;
+}
+
+.pi-window {
+  animation: piReveal 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
+.pi-route {
+  stroke-dasharray: 210;
+  animation: piDraw 2.3s 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pi-beacon {
+  animation: piBeacon 1.3s 1.2s ease both;
+}
+
+.pi-tab {
+  animation: piBeacon 1.5s 0.5s ease both;
+}
+
+.pi-kicker {
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+  color: var(--pi-color);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.pi-stage h2 {
+  margin: 0;
+  font-size: clamp(2.15rem, 8vw, 3.6rem);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  background: linear-gradient(95deg, #eef6ff 0%, #00e5ff 55%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: piText 0.75s 0.22s both;
+}
+
+.pi-subtitle {
+  margin: 0;
+  color: #9eb3d6;
+  font-size: clamp(0.88rem, 2.8vw, 0.98rem);
+  line-height: 1.45;
+  max-width: 38ch;
+  animation: piText 0.75s 0.38s both;
+}
+
+.pi-progress {
+  width: min(82%, 270px);
+  height: 4px;
+  margin: 12px auto 10px;
+  overflow: hidden;
+  background: rgba(56, 189, 248, 0.16);
+  border-radius: 999px;
+  border: 1px solid rgba(0, 229, 255, 0.22);
+}
+
+.pi-progress i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #00e5ff, #38bdf8);
+  transform-origin: left;
+  animation: piLoad 4s linear both;
+}
+
+.pi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.pi-skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  background: rgba(12, 19, 36, 0.92);
+  color: #eef6ff;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
   cursor: pointer;
-  margin-right: 8px;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+
+.pi-skip:hover {
+  background: #132140;
+  border-color: #00e5ff;
+  transform: translateY(-1px);
+}
+
+.pi-skip:focus-visible {
+  outline: 2px solid #00e5ff;
+  outline-offset: 3px;
+}
+
+@keyframes piCurtain {
+  0% { opacity: 0; }
+  8%, 88% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes piCloseFade {
+  to { opacity: 0; }
+}
+
+@keyframes piTurn {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes piReveal {
+  from { opacity: 0; transform: translateY(10px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes piLogoPop {
+  from { opacity: 0; transform: translate(-50%, -44%) scale(0.75); }
+  to { opacity: 1; transform: translate(-50%, -44%) scale(1); }
+}
+
+@keyframes piDraw {
+  from { stroke-dashoffset: 210; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes piBeacon {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.35; }
+}
+
+@keyframes piText {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes piLoad {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes piSpawnReveal {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.74) rotate(-180deg); }
+  30% { opacity: 0.2; transform: translate(-50%, -50%) scale(1) rotate(-45deg); }
+  78% { opacity: 0.14; transform: translate(-50%, -50%) scale(1.04) rotate(110deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.08) rotate(180deg); }
+}
+
+@media (max-height: 560px) {
+  .pi-visual {
+    width: min(44vh, 250px);
+  }
+
+  .pi-logo-badge {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pi-progress {
+    margin: 8px auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-intro {
+    display: none !important;
+  }
+
+  .product-intro .pi-spawn {
+    animation: none;
+  }
 }

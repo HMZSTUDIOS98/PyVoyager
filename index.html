@@ -3,29 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#03050a">
+  <meta name="theme-color" content="#060913">
   <title>PyVoyager</title>
-  <meta name="description" content="PyVoyager: Python, PyQt6 ve Qt WebEngine ile geliştirilen açık kaynaklı Windows masaüstü tarayıcısı.">
+  <meta name="description" content="PyVoyager: Python, PyQt6 ve Qt WebEngine ile geliştirilen açık kaynaklı Windows masaüstü ve Android tarayıcısı.">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="assets/pyvoyager-logo.png">
-<link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="nocturne.css">
+  <style>
+    html.intro-pending{background:#060913;overflow:hidden}
+    html.intro-pending body>*:not(.studio-intro):not(.product-intro){opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+  </style>
+  <script>
+  (function(){
+    var d=document.documentElement;
+    var marker='hmz-intro:'+(d.dataset.studio||'PyVoyager');
+    var nav=performance.getEntriesByType&&performance.getEntriesByType('navigation')[0];
+    if(!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal||(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+    if(nav&&nav.type==='back_forward')return;
+    if((!nav||nav.type!=='reload')&&window.name===marker)return;
+    d.classList.add('intro-pending');
+    setTimeout(function(){d.classList.remove('intro-pending');},6000);
+  })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="anniversary.css">
   <link rel="stylesheet" href="lobby.css">
-  <link rel="stylesheet" href="browser-tour.css">
   <link rel="stylesheet" href="product-intro.css?v=3">
-  <link rel="stylesheet" href="github-releases.css?v=6">
-  <link rel="stylesheet" href="button-icons.css?v=1">
 </head>
-<body>
+<body id="top">
+  <a class="skip-link" href="#main">İçeriğe atla</a>
 
-<header class="site-header">
+  <header class="site-header">
     <div class="wrap top">
       <a class="brand" href="index.html">
+        <img class="brand-spawn" src="assets/forsaken-spawn.webp" alt="" width="24" height="24" aria-hidden="true">
         <img src="assets/pyvoyager-logo.webp" alt="PyVoyager" width="34" height="34">
         <span>PyVoyager</span>
       </a>
-      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Menüyü aç veya kapat">☰</button>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Menüyü aç">☰</button>
       <nav class="nav" id="main-nav" aria-label="PyVoyager gezinme">
         <a href="index.html" data-page="index.html">Ana Sayfa</a>
         <a href="features.html" data-page="features.html">Özellikler</a>
@@ -37,18 +51,20 @@
     </div>
   </header>
 
-  <main id="top">
+  <main id="main">
     <section class="wrap hero">
       <div>
         <div class="anniv-pill">
-
-          1. YIL ÖZEL
+          <img class="spawn-pill-icon" src="assets/forsaken-spawn.webp" alt="" width="18" height="18" aria-hidden="true">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>1. YIL ÖZEL · PYQT6 + QT WEBENGINE</span>
         </div>
         <h1>
           <span>Hızlı, sade ve</span><br>
           <span>senin kontrolünde.</span>
         </h1>
-        <p class="lead">PyVoyager; Python, PyQt6 ve Qt WebEngine ile geliştirilen, gizliliğe ve kullanıcı geri bildirimine önem veren Windows masaüstü tarayıcısıdır.</p>
+        <p class="lead">PyVoyager; Python, PyQt6 ve Qt WebEngine ile geliştirilen, gizliliğe ve kullanıcı geri bildirimine önem veren açık kaynaklı masaüstü ve Android tarayıcısıdır.</p>
+        <p class="humor-note">// Arka planda 47 adet gizemli yardımcı süreç çalıştırmadan da web’de gezinebilirsin.</p>
         <div class="actions">
           <a class="btn primary" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases/latest" data-release-download="PyVoyager">Windows x64 için indir ↗</a>
           <a class="btn release-btn-apk" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases/latest" data-release-download-apk="PyVoyager">Android (.apk) indir ↗</a>
@@ -59,16 +75,18 @@
 
       <div class="browser-mock" id="browser-mock">
         <div class="browser-bar">
-          <span class="dot r"></span>
-          <span class="dot y"></span>
-          <span class="dot g"></span>
-          <div class="tab-strip">
-            <button type="button" class="mock-tab is-selected" data-tab="main">PyVoyager <span data-release-version="PyVoyager">son sürüm</span></button>
-            <button type="button" class="mock-tab dim" data-tab="hub">HMZSTUDIOS</button>
-            <button type="button" class="mock-tab dim" data-tab="bookmarks">Yer imleri</button>
+          <span class="window-dots" aria-hidden="true">
+            <span class="dot r"></span>
+            <span class="dot y"></span>
+            <span class="dot g"></span>
+          </span>
+          <div class="tab-strip" role="tablist" aria-label="PyVoyager önizleme sekmeleri">
+            <button type="button" class="mock-tab is-selected" role="tab" aria-selected="true" tabindex="0" data-tab="main">PyVoyager <span class="mock-tab-ver" data-release-version="PyVoyager">son sürüm</span></button>
+            <button type="button" class="mock-tab" role="tab" aria-selected="false" tabindex="-1" data-tab="hub">HMZSTUDIOS</button>
+            <button type="button" class="mock-tab" role="tab" aria-selected="false" tabindex="-1" data-tab="bookmarks">Yer imleri</button>
           </div>
         </div>
-        <div class="browser-body">
+        <div class="browser-body" role="tabpanel" aria-live="polite">
           <div class="address-pill">
             <span id="mock-url">https://hmzstudios98.github.io/PyVoyager/</span>
             <strong id="mock-status">WARP DNS Hazır</strong>
@@ -77,15 +95,14 @@
             <img src="assets/pyvoyager-logo.webp" alt="" width="56" height="56">
             <div>
               <h3 id="mock-title">PyQt6 + Qt WebEngine</h3>
-              <p id="mock-desc">Sabitlenebilir sekmeler, yer imi içe/dışa aktarma ve temiz kapanış.</p>
+              <p id="mock-desc">Sabitlenebilir sekmeler, yer imi içe/dışa aktarma ve arka planda hayalet süreç bırakmayan temiz kapanış.</p>
             </div>
           </div>
-          <div class="tour-controls">
-            <span>Tarayıcı kullanım demosu</span>
-            <button class="tour-toggle" type="button" hidden>Demoyu durdur</button>
+          <div class="mock-footer">
+            <span id="mock-note">RAM tüketimi için kahve molası gerektirmez.</span>
+            <span>Sekmeler arası geçiş için tıkla</span>
           </div>
         </div>
-        <span class="tour-cursor" aria-hidden="true"></span>
       </div>
     </section>
 
@@ -93,27 +110,43 @@
       <div class="wrap">
         <div class="eyebrow">// ÖZET</div>
         <h2>Neden PyVoyager?</h2>
+        <p class="section-lead">Gereksiz eklenti çöplüğü yok; günlük kullanımda gerçekten iş gören üç temel taş.</p>
         <div class="grid-3">
           <article class="card">
+            <span class="card-tag">01 · SEKMELER</span>
             <h3>Sekme ve Yer İmi Kontrolü</h3>
-            <p>Sekmeleri sabitle, sürükleyip sırala ve yer imlerini kolayca içe/dışa aktar.</p>
+            <p>Sekmeleri sabitle, sürükleyip sırala ve yer imlerini kolayca içe/dışa aktar. “Sonra okurum” sekmeleri artık kaybolmaz.</p>
           </article>
           <article class="card">
+            <span class="card-tag">02 · AĞ VE DNS</span>
             <h3>WARP ve Sistem DNS Uyumu</h3>
-            <p>Cloudflare WARP kısayolu ve kurulu VPN/DNS uygulamalarıyla tam uyum.</p>
+            <p>Cloudflare WARP kısayolu ve kurulu VPN/DNS uygulamalarıyla tam uyum. Ağ ayarlarınla kavga etmeden bağlanır.</p>
           </article>
           <article class="card">
+            <span class="card-tag">03 · ŞEFFAFLIK</span>
             <h3>Açık Kaynak</h3>
-            <p>Tüm kaynak kodları GitHub üzerinden incelenebilir ve topluluk katkısına açıktır.</p>
+            <p>Tüm kaynak kodları GitHub üzerinden incelenebilir ve topluluk katkısına açıktır. Ne çalıştığını merak etmek zorunda kalmazsın.</p>
           </article>
         </div>
       </div>
     </section>
-  <section class="section"><div class="wrap"><h2>Son sürüm haberleri</h2><div data-release-feed="PyVoyager" data-limit="1" data-compact="true"><a href="https://github.com/HMZSTUDIOS98/PyVoyager/releases">GitHub Releases</a></div></div></section></main>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="eyebrow">// SON GÜNCELLEME</div>
+        <h2>Son sürüm haberleri</h2>
+        <p class="section-lead">GitHub Releases üzerinden otomatik olarak çekilen en güncel PyVoyager paketi ve değişiklik notları.</p>
+        <div data-release-feed="PyVoyager" data-limit="1" data-compact="true">
+          <p>GitHub sürümleri yükleniyor…</p>
+          <a class="btn" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases">GitHub Releases ↗</a>
+        </div>
+      </div>
+    </section>
+  </main>
 
   <footer class="wrap footer">
     <div class="foot">
-      <span>© 2026 PyVoyager</span>
+      <span>© 2026 PyVoyager · HMZSTUDIOS</span>
       <div class="footlinks">
         <a href="features.html">Özellikler</a>
         <a href="releases.html">Sürümler</a>
@@ -123,13 +156,12 @@
     </div>
   </footer>
 
+  <a class="to-top" href="#top" aria-label="Yukarı çık">↑</a>
+
   <script src="app.js"></script>
-  <script src="browser-tour.js"></script>
   <script src="anniversary.js"></script>
-  <script src="nocturne.js"></script>
   <script src="product-intro.js?v=4"></script>
   <script src="markdown.js?v=1"></script>
   <script src="github-releases.js?v=6"></script>
-  <script src="button-icons.js?v=1"></script>
 </body>
 </html>

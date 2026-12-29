@@ -3,29 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#03050a">
+  <meta name="theme-color" content="#060913">
   <title>Özellikler · PyVoyager</title>
   <meta name="description" content="PyVoyager masaüstü tarayıcısının temel özellikleri ve teknik mimarisi.">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="assets/pyvoyager-logo.png">
+  <style>
+    html.intro-pending{background:#060913;overflow:hidden}
+    html.intro-pending body>*:not(.studio-intro):not(.product-intro){opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+  </style>
+  <script>
+  (function(){
+    var d=document.documentElement;
+    var marker='hmz-intro:'+(d.dataset.studio||'PyVoyager');
+    var nav=performance.getEntriesByType&&performance.getEntriesByType('navigation')[0];
+    if(!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal||(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+    if(nav&&nav.type==='back_forward')return;
+    if((!nav||nav.type!=='reload')&&window.name===marker)return;
+    d.classList.add('intro-pending');
+    setTimeout(function(){d.classList.remove('intro-pending');},6000);
+  })();
+  </script>
   <link rel="stylesheet" href="styles.css">
-
-  <link rel="stylesheet" href="nocturne.css">
   <link rel="stylesheet" href="anniversary.css">
   <link rel="stylesheet" href="lobby.css">
   <link rel="stylesheet" href="product-intro.css?v=3">
-  <link rel="stylesheet" href="github-releases.css?v=6">
-  <link rel="stylesheet" href="button-icons.css?v=1">
 </head>
-<body>
+<body id="top">
+  <a class="skip-link" href="#main">İçeriğe atla</a>
 
   <header class="site-header">
     <div class="wrap top">
       <a class="brand" href="index.html">
+        <img class="brand-spawn" src="assets/forsaken-spawn.webp" alt="" width="24" height="24" aria-hidden="true">
         <img src="assets/pyvoyager-logo.webp" alt="PyVoyager" width="34" height="34">
         <span>PyVoyager</span>
       </a>
-      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Menüyü aç veya kapat">☰</button>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Menüyü aç">☰</button>
       <nav class="nav" id="main-nav" aria-label="PyVoyager gezinme">
         <a href="index.html" data-page="index.html">Ana Sayfa</a>
         <a href="features.html" data-page="features.html">Özellikler</a>
@@ -37,36 +51,61 @@
     </div>
   </header>
 
-  <main>
-    <section class="section">
+  <main id="main">
+    <section class="page-intro">
       <div class="wrap">
         <div class="eyebrow">// ÖZELLİKLER</div>
-        <h2>Günlük kullanım için sade güç</h2>
+        <h1><span>Günlük kullanım için</span><br><span>sade güç.</span></h1>
+        <p class="lead">Tarayıcı kullanırken ihtiyaç duyduğun temel araçlar; şaka gibi ağırlaştırmalar ve sürpriz arka plan süreçleri olmadan.</p>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="wrap">
         <div class="grid-3">
           <article class="card">
+            <span class="card-tag">01 · SEKMELER</span>
             <h3>Gelişmiş Sekme Yönetimi</h3>
-            <p>Sekmeleri sabitle, sürükleyerek yeniden sırala ve tek tıkla yeni sekme aç.</p>
+            <p>Sekmeleri sabitle, sürükleyerek yeniden sırala ve tek tıkla yeni sekme aç. Ctrl+W kazalarına karşı düzenli bir alan.</p>
           </article>
           <article class="card">
+            <span class="card-tag">02 · AĞ MİMARİSİ</span>
             <h3>Ağ ve DNS Uyumu</h3>
             <p>Cloudflare WARP kısayolu ve Windows ile kurulu VPN/DNS uygulamalarını doğrudan kullanan ağ yapısı.</p>
           </article>
           <article class="card">
+            <span class="card-tag">03 · VERİ TAŞINABİLİRLİĞİ</span>
             <h3>Yer İmleri &amp; Paneller</h3>
             <p>Yer imlerini kolayca içe ve dışa aktar; yenilenmiş ayarlar ve indirme panelleriyle çalış.</p>
           </article>
           <article class="card">
+            <span class="card-tag">04 · MOTOR</span>
             <h3>PyQt6 + Qt WebEngine</h3>
-            <p>Modern Chromium tabanlı rendering motoru ve hafif masaüstü arayüz bileşenleri.</p>
+            <p>Modern Chromium tabanlı rendering motoru ve hafif masaüstü arayüz bileşenleri tek dengeli pakette.</p>
           </article>
           <article class="card">
+            <span class="card-tag">05 · YAŞAM DÖNGÜSÜ</span>
             <h3>Temiz Kapanış</h3>
-            <p>WebEngine kapanış sırası düzeltmesiyle arka planda asılı kalan süreçleri önler.</p>
+            <p>WebEngine kapanış sırası düzeltmesiyle pencere kapandıktan sonra arka planda asılı kalan süreçleri önler.</p>
           </article>
           <article class="card">
+            <span class="card-tag">06 · TOPLULUK</span>
             <h3>Şeffaf Geliştirme</h3>
-            <p>Kullanıcı geri bildirimlerine göre şekillenen açık kaynaklı sürüm döngüsü.</p>
+            <p>Kullanıcı geri bildirimlerine göre şekillenen açık kaynaklı sürüm döngüsü ve incelenebilir kaynak kodu.</p>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="eyebrow">// HEMEN DENE</div>
+        <h2>Masaüstü ve mobil paketler hazır</h2>
+        <p class="section-lead">Windows x64 kurulum dosyasını ya da Android APK paketini doğrudan GitHub üzerinden indir.</p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases/latest" data-release-download="PyVoyager">Windows x64 için indir ↗</a>
+          <a class="btn release-btn-apk" href="https://github.com/HMZSTUDIOS98/PyVoyager/releases/latest" data-release-download-apk="PyVoyager">Android (.apk) indir ↗</a>
+          <a class="btn" href="releases.html">Tüm sürümleri gör →</a>
         </div>
       </div>
     </section>
@@ -74,7 +113,7 @@
 
   <footer class="wrap footer">
     <div class="foot">
-      <span>© 2026 PyVoyager</span>
+      <span>© 2026 PyVoyager · HMZSTUDIOS</span>
       <div class="footlinks">
         <a href="index.html">Ana Sayfa</a>
         <a href="releases.html">Sürümler</a>
@@ -84,12 +123,12 @@
     </div>
   </footer>
 
+  <a class="to-top" href="#top" aria-label="Yukarı çık">↑</a>
+
   <script src="app.js"></script>
   <script src="anniversary.js"></script>
-  <script src="nocturne.js"></script>
   <script src="product-intro.js?v=4"></script>
   <script src="markdown.js?v=1"></script>
   <script src="github-releases.js?v=6"></script>
-  <script src="button-icons.js?v=1"></script>
 </body>
 </html>

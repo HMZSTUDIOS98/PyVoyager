@@ -4,49 +4,243 @@ html.anniversary-active[data-studio] {
   --edge: #e3718538;
   --stone: #f3c7cc;
 }
+
 html.anniversary-active body {
   background:
     linear-gradient(#160c17e8, #160c17f2),
     url("assets/intro/realm-event.webp") center / cover fixed,
     #160c17;
 }
+
 .anniversary-active .anniversary-showcase {
-  width: min(1120px, calc(100% - 32px));
+  position: relative;
+  width: min(1140px, calc(100% - 32px));
   margin: 12px auto 36px;
   overflow: hidden;
-  border: 1px solid #e3718555;
+  border: 1px solid rgba(227, 113, 133, 0.42);
   border-radius: 20px;
   background:
-    linear-gradient(90deg, #1b0c18 8%, #210b17bd 56%, #210b1755),
+    linear-gradient(108deg, rgba(22, 10, 21, 0.96) 8%, rgba(33, 11, 23, 0.85) 56%, rgba(24, 10, 22, 0.72) 100%),
     url("assets/intro/realm-event.webp") center / cover;
-  box-shadow: 0 20px 55px #12071380;
+  box-shadow: 0 22px 58px rgba(14, 5, 16, 0.76);
+  color: #faf0f4;
 }
+
+.anniversary-active .anniversary-showcase::before {
+  content: "";
+  position: absolute;
+  inset: -28% -12%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 22% 32%, rgba(241, 160, 174, 0.16), transparent 44%),
+    radial-gradient(circle at 82% 72%, rgba(168, 42, 73, 0.24), transparent 48%);
+  animation: annivAuraFloat 12s ease-in-out infinite alternate;
+}
+
+.anniv-spark {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: #f8b4c4;
+  box-shadow: 0 0 10px rgba(241, 160, 174, 0.75);
+  opacity: 0;
+  animation: annivSparkFloat 7s ease-in-out infinite;
+}
+
+.anniv-spark:nth-child(1) { left: 10%; bottom: 14%; animation-delay: 0s; animation-duration: 6.4s; }
+.anniv-spark:nth-child(2) { left: 28%; bottom: 24%; animation-delay: 1.4s; animation-duration: 7.8s; width: 5px; height: 5px; }
+.anniv-spark:nth-child(3) { left: 52%; bottom: 12%; animation-delay: 2.6s; animation-duration: 6.9s; }
+.anniv-spark:nth-child(4) { left: 74%; bottom: 22%; animation-delay: 0.9s; animation-duration: 8.2s; width: 4px; height: 4px; }
+.anniv-spark:nth-child(5) { left: 89%; bottom: 16%; animation-delay: 3.1s; animation-duration: 7.1s; }
+
 .anniversary-inner {
-  min-height: 210px;
+  position: relative;
+  z-index: 1;
+  min-height: 220px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: clamp(20px, 4vw, 44px);
+  gap: 24px;
+  padding: clamp(20px, 3.6vw, 38px);
+  min-width: 0;
 }
-.anniversary-copy { max-width: 430px; }
-.anniversary-date { color: #f1a0ae; letter-spacing: .15em; font-size: .75rem; }
-.anniversary-copy h2 { margin: 5px 0; }
-.anniversary-copy p:last-child { color: #dec5ce; }
-.anniversary-art { display: flex; gap: 10px; flex: none; }
-.anniversary-art img {
-  width: clamp(80px, 13vw, 160px);
+
+.anniversary-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 600px;
+}
+
+.anniversary-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.anniversary-spawn-emblem {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex: none;
+  animation: annivSpawnSpin 14s linear infinite;
+}
+
+.anniversary-date {
+  margin: 0;
+  color: #f1a0ae;
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.anniversary-copy h2 {
+  margin: 4px 0 6px;
+  color: #fff2f6;
+}
+
+.anniversary-subtitle {
+  margin: 0 0 14px;
+  color: #dec5ce;
+  font-size: 0.95rem;
+}
+
+.anniversary-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.anniv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(168, 42, 73, 0.24);
+  border: 1px solid rgba(241, 160, 174, 0.36);
+  color: #ffdbe3;
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.anniversary-meme-box {
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: rgba(16, 7, 17, 0.8);
+  border: 1px solid rgba(241, 160, 174, 0.3);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.anniversary-meme-text {
+  margin: 0;
+  color: #f6dde4;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.anniversary-meme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(241, 160, 174, 0.55);
+  background: linear-gradient(135deg, rgba(168, 42, 73, 0.82), rgba(114, 24, 58, 0.92));
+  color: #fff5f8;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.anniversary-meme-btn:hover {
+  transform: translateY(-1px);
+  border-color: #ffd3dc;
+  box-shadow: 0 8px 20px rgba(168, 42, 73, 0.42);
+}
+
+.anniversary-meme-btn:focus-visible,
+.anniv-portrait-card:focus-visible {
+  outline: 2px solid #f1a0ae;
+  outline-offset: 3px;
+}
+
+.anniversary-art {
+  display: flex;
+  gap: 12px;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.anniv-portrait-card {
+  appearance: none;
+  padding: 6px;
+  margin: 0;
+  border-radius: 14px;
+  border: 1px solid rgba(237, 135, 146, 0.48);
+  background: rgba(24, 9, 22, 0.85);
+  color: #ffdbe3;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 10px 26px rgba(12, 5, 14, 0.65);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.anniv-portrait-card:hover {
+  transform: translateY(-4px);
+  border-color: #f8b4c4;
+  box-shadow: 0 14px 30px rgba(168, 42, 73, 0.45);
+}
+
+.anniv-portrait-card.is-selected {
+  border-color: #ffd7e0;
+  box-shadow: 0 0 0 2px rgba(241, 160, 174, 0.38), 0 14px 30px rgba(168, 42, 73, 0.52);
+}
+
+.anniv-portrait-card img {
+  width: clamp(92px, 13vw, 152px);
   aspect-ratio: 4 / 5;
   object-fit: cover;
-  border: 1px solid #ed879277;
-  border-radius: 12px;
-  box-shadow: 0 8px 24px #100711aa;
+  border-radius: 10px;
+  display: block;
 }
+
+.anniv-portrait-label {
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f1a0ae;
+}
+
 html.anniversary-active[data-studio] .veil-landscape {
   background:
     radial-gradient(ellipse at center, #270d23a0, #130911d9 75%),
     url("assets/intro/realm-event.webp") center / cover;
 }
+
 .anniversary-active .veil-landscape::after {
   content: "";
   position: absolute;
@@ -55,30 +249,106 @@ html.anniversary-active[data-studio] .veil-landscape {
   pointer-events: none;
   animation: corruptionSpread 3.6s ease-out both;
 }
-.anniversary-active .veil-wing { color: #ef9cae; }
+
+.anniversary-active .veil-wing {
+  color: #ef9cae;
+}
+
 .anniversary-active .veil-portrait {
   width: clamp(60px, 12vw, 145px);
   border-color: #e0778a80;
   background: #2a1023;
   overflow: hidden;
 }
-.anniversary-active .veil-portrait img { width: 100%; height: 100%; object-fit: cover; }
+
+.anniversary-active .veil-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  visibility: hidden;
+}
+
 .anniversary-active .veil-portrait.left {
   background: #2a1023 url("assets/intro/two-time-portrait.webp") center / cover;
 }
+
 .anniversary-active .veil-portrait.right {
   background: #2a1023 url("assets/intro/azure-event.webp") center / cover;
 }
-.anniversary-active .veil-portrait img { visibility: hidden; }
+
 @keyframes corruptionSpread {
-  from { opacity: 0; scale: .88; }
-  35% { opacity: .65; }
-  to { opacity: .9; scale: 1; }
+  from { opacity: 0; scale: 0.88; }
+  35% { opacity: 0.65; }
+  to { opacity: 0.9; scale: 1; }
 }
+
+@keyframes annivAuraFloat {
+  from { transform: translate3d(-2%, -2%, 0) scale(1); opacity: 0.72; }
+  to { transform: translate3d(2%, 2%, 0) scale(1.06); opacity: 1; }
+}
+
+@keyframes annivSparkFloat {
+  0% { transform: translate3d(0, 0, 0) scale(0.7); opacity: 0; }
+  25% { opacity: 0.75; }
+  75% { opacity: 0.45; }
+  100% { transform: translate3d(6px, -64px, 0) scale(1.1); opacity: 0; }
+}
+
+@keyframes annivSpawnSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 960px) {
+  html.anniversary-active body {
+    background-attachment: scroll;
+  }
+
+  .anniversary-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .anniversary-copy {
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 600px) {
-  .anniversary-inner { flex-direction: column; align-items: flex-start; }
-  .anniversary-art img { width: 88px; }
+  .anniversary-art {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .anniv-portrait-card {
+    flex: 1 1 120px;
+  }
+
+  .anniv-portrait-card img {
+    width: 100%;
+    max-width: 136px;
+  }
+
+  .anniversary-meme-btn {
+    width: 100%;
+  }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .anniversary-active .veil-landscape::after { animation: none; }
+  .anniversary-active .veil-landscape::after,
+  .anniversary-active .anniversary-showcase::before,
+  .anniv-spark,
+  .anniversary-spawn-emblem {
+    animation: none !important;
+  }
+
+  .anniversary-meme-btn,
+  .anniv-portrait-card {
+    transition: none !important;
+  }
+
+  .anniversary-meme-btn:hover,
+  .anniv-portrait-card:hover {
+    transform: none !important;
+  }
 }
