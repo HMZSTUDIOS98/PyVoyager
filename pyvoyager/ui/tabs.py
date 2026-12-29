@@ -163,6 +163,7 @@ class VoyagerTabWidget(QWidget):
 
     currentChanged = pyqtSignal(int)
     tabCloseRequested = pyqtSignal(int)
+    new_tab_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -186,6 +187,7 @@ class VoyagerTabWidget(QWidget):
         self._hovered_tab_index = -1
         self._tab_bar.setMouseTracking(True)
         self._tab_bar.installEventFilter(self)
+        self._header.installEventFilter(self)
         self._tab_bar.currentChanged.connect(lambda _idx: self._refresh_close_buttons())
         self._closing_page = None
         self._pending_closes = []
@@ -315,6 +317,19 @@ class VoyagerTabWidget(QWidget):
                 if self._hovered_tab_index != -1:
                     self._hovered_tab_index = -1
                     self._refresh_close_buttons()
+            elif etype == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.MiddleButton:
+                idx = self._tab_bar.tabAt(event.position().toPoint())
+                if idx >= 0:
+                    self._request_animated_close(idx)
+                    return True
+            elif etype == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+                if self._tab_bar.tabAt(event.position().toPoint()) < 0:
+                    self.new_tab_requested.emit()
+                    return True
+        elif obj is self._header:
+            if event.type() == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+                self.new_tab_requested.emit()
+                return True
         return super().eventFilter(obj, event)
 
     def addTab(self, widget, *args):

@@ -362,3 +362,196 @@ class ShortcutsPageWidget(QWidget):
         body_layout.addStretch(1)
         scroll.setWidget(body)
         layout.addWidget(scroll, 1)
+
+
+def build_profile_backup_payload(settings: QSettings) -> dict:
+    """Build the portable Desktop/Android PyVoyager-backup.json payload."""
+    raw_bookmarks = settings.value("bookmarks", [], type=list)
+    clean_bookmarks = []
+    for entry in raw_bookmarks:
+        if not isinstance(entry, dict):
+            continue
+        url = str(entry.get("url", "")).strip()
+        if url.lower().startswith(("http://", "https://")):
+            clean_bookmarks.append({
+                "title": str(entry.get("title") or url),
+                "url": url,
+            })
+    return {
+        "schema_version": 1,
+        "app_version": runtime.APP_VERSION,
+        "bookmarks": clean_bookmarks,
+        "notes": str(settings.value("notes/content", "")),
+        "preferences": {
+            "theme": str(settings.value("theme", "dark")),
+            "spectre_phase": str(settings.value("appearance/spectre_phase", "auto")),
+            "block_trackers": bool(settings.value("privacy/block_trackers", True, type=bool)),
+        },
+    }
+
+
+def export_profile_backup(settings: QSettings, file_path: str) -> dict:
+    import json
+
+    payload = build_profile_backup_payload(settings)
+    with open(file_path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, indent=2)
+    return payload
+
+
+def import_profile_backup(settings: QSettings, file_path: str) -> dict:
+    import json
+
+    with open(file_path, "r", encoding="utf-8") as handle:
+        data = json.load(handle)
+    if not isinstance(data, dict) or "bookmarks" not in data:
+        raise ValueError("Geçerli bir PyVoyager yedek dosyası değil.")
+
+    existing = list(settings.value("bookmarks", [], type=list))
+    known = {str(x.get("url", "")) for x in existing if isinstance(x, dict)}
+    added = 0
+    for entry in data.get("bookmarks") or []:
+        if not isinstance(entry, dict):
+            continue
+        raw_url = str(entry.get("url", "")).strip()
+        parsed = QUrl(raw_url)
+        if parsed.scheme().lower() not in ("http", "https") or not parsed.host():
+            continue
+        norm = parsed.toString()
+        if norm not in known:
+            known.add(norm)
+            existing.append({"title": str(entry.get("title") or parsed.host()), "url": norm})
+            added += 1
+    settings.setValue("bookmarks", existing)
+
+    if isinstance(data.get("notes"), str) and data["notes"]:
+        settings.setValue("notes/content", data["notes"])
+
+    prefs = data.get("preferences")
+    if isinstance(prefs, dict):
+        theme = str(prefs.get("theme", ""))
+        if runtime.valid_theme(theme):
+            settings.setValue("theme", theme)
+        phase = str(prefs.get("spectre_phase", ""))
+        if phase in ("auto", "1", "2", "3", "4"):
+            settings.setValue("appearance/spectre_phase", phase)
+        if isinstance(prefs.get("block_trackers"), bool):
+            settings.setValue("privacy/block_trackers", prefs["block_trackers"])
+    settings.sync()
+    return {"bookmarks_added": added, "has_notes": bool(data.get("notes"))}
+
+
+class BookmarksPageWidget(QWidget):
+    """In-tab searchable bookmarks manager (voyager://bookmarks)."""
+
+    open_url_requested = pyqtSignal(str)
+    bookmarks_changed = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._entries: list[dict] = []
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 22, 28, 22)
+        layout.setSpacing(14)
+
+        header = QHBoxLayout()
+        title = QLabel("Yer İmleri")
+        title.setStyleSheet("font-size: 22px; font-weight: 700;")
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("Yer imlerinde ara…")
+        self.search_edit.setMaximumWidth(320)
+        self.search_edit.textChanged.connect(self._render)
+        delete_btn = QPushButton("Seçiliyi sil")
+        delete_btn.clicked.connect(self.delete_selected)
+        export_btn = QPushButton("Yedek dışa aktar")
+        export_btn.clicked.connect(self._export_backup)
+        import_btn = QPushButton("Yedek içe aktar")
+        import_btn.clicked.connect(self._import_backup)
+        header.addWidget(title)
+        header.addStretch(1)
+        header.addWidget(self.search_edit)
+        header.addWidget(delete_btn)
+        header.addWidget(export_btn)
+        header.addWidget(import_btn)
+        layout.addLayout(header)
+
+        self.list_widget = QListWidget()
+        self.list_widget.itemActivated.connect(self._on_activate)
+        layout.addWidget(self.list_widget, 1)
+        self.refresh()
+
+    def refresh(self):
+        self._entries = list(QSettings("PyVoyager", "PyVoyager").value("bookmarks", [], type=list))
+        self._render(self.search_edit.text())
+
+    def _render(self, query: str = ""):
+        needle = (query or "").strip().casefold()
+        self.list_widget.clear()
+        shown = 0
+        for entry in self._entries:
+            if not isinstance(entry, dict):
+                continue
+            title = str(entry.get("title") or entry.get("url") or "")
+            url = str(entry.get("url") or "")
+            if not url:
+                continue
+            if needle and needle not in title.casefold() and needle not in url.casefold():
+                continue
+            item = QListWidgetItem(f"{title}  —  {url}")
+            item.setData(Qt.ItemDataRole.UserRole, url)
+            self.list_widget.addItem(item)
+            shown += 1
+        if shown == 0:
+            empty = QListWidgetItem("Kayıtlı yer imi bulunamadı.")
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.list_widget.addItem(empty)
+
+    def _on_activate(self, item: QListWidgetItem):
+        url = item.data(Qt.ItemDataRole.UserRole)
+        if url:
+            self.open_url_requested.emit(str(url))
+
+    def delete_selected(self):
+        item = self.list_widget.currentItem()
+        if item is None:
+            return
+        target_url = item.data(Qt.ItemDataRole.UserRole)
+        if not target_url:
+            return
+        remaining = [e for e in self._entries if not (isinstance(e, dict) and e.get("url") == target_url)]
+        s = QSettings("PyVoyager", "PyVoyager")
+        s.setValue("bookmarks", remaining)
+        s.sync()
+        self.refresh()
+        self.bookmarks_changed.emit()
+
+    def _export_backup(self):
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+        path, _ = QFileDialog.getSaveFileName(self, "Profil yedeğini kaydet", "PyVoyager-backup.json", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            export_profile_backup(QSettings("PyVoyager", "PyVoyager"), path)
+            QMessageBox.information(self, "Yedek kaydedildi", "Profil yedeği başarıyla dışa aktarıldı.")
+        except OSError as exc:
+            QMessageBox.warning(self, "Dışa aktarılamadı", str(exc))
+
+    def _import_backup(self):
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+        path, _ = QFileDialog.getOpenFileName(self, "Profil yedeğini içe aktar", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            res = import_profile_backup(QSettings("PyVoyager", "PyVoyager"), path)
+            self.refresh()
+            self.bookmarks_changed.emit()
+            QMessageBox.information(
+                self,
+                "Yedek içe aktarıldı",
+                f"{res['bookmarks_added']} yeni yer imi eklendi.",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "İçe aktarılamadı", str(exc))

@@ -2,7 +2,7 @@ import json
 import os
 
 from PyQt6.QtCore import QRectF, QSize, Qt, QSettings, QUrl, pyqtSignal
-from PyQt6.QtGui import QColor, QDesktopServices, QFont, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -256,21 +256,7 @@ class SettingsDialog(QDialog):
             colors = spectre_theme_colors(_phase)
         else:
             colors = THEME_COLORS.get(theme, THEME_COLORS["dark"])
-        self.setStyleSheet(
-            "QDialog { background: %(window)s; color: %(text)s; }"
-            " QLabel, QCheckBox { color: %(text)s; }"
-            " QLineEdit, QComboBox { background: %(surface)s; color: %(text)s;"
-            " border: 1px solid %(border)s; padding: 4px;"
-            " selection-background-color: %(accent)s; selection-color: %(selected_text)s; }"
-            " QComboBox QAbstractItemView { background: %(surface)s; color: %(text)s;"
-            " selection-background-color: %(accent)s; selection-color: %(selected_text)s; }"
-            " QTabWidget::pane { border: 1px solid %(border)s; }"
-            " QTabBar::tab { background: %(surface)s; color: %(text)s; padding: 7px 12px; border-top-left-radius: 10px; border-top-right-radius: 10px; }"
-            " QTabBar::tab:selected { background: %(raised)s; }"
-            " QPushButton, QDialogButtonBox QPushButton { background: %(raised)s;"
-            " color: %(text)s; border: 1px solid %(border)s; padding: 5px 12px; border-radius: 10px; }"
-            " QPushButton:hover { border-color: %(accent)s; }" % colors
-        )
+        self._apply_dialog_stylesheet(colors)
 
         self.homepage_edit = QLineEdit(homepage)
         self.search_engine_combo = QComboBox()
@@ -589,6 +575,9 @@ class SettingsDialog(QDialog):
                 update_buttons = QHBoxLayout()
                 update_buttons.addWidget(self.check_update_button)
                 update_buttons.addWidget(self.open_release_button)
+                self.open_crash_log_button = QPushButton("Hata günlüğünü aç (crash.log)")
+                self.open_crash_log_button.clicked.connect(self.open_crash_log)
+                update_buttons.addWidget(self.open_crash_log_button)
                 update_buttons.addStretch(1)
                 card_layout.addLayout(update_buttons)
 
@@ -742,6 +731,18 @@ class SettingsDialog(QDialog):
         if hasattr(self, "button_box"):
             self.button_box.setVisible(not embedded)
 
+    def open_crash_log(self):
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        log_path = os.path.join(local_app, "PyVoyager", "crash.log")
+        if os.path.isfile(log_path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(log_path))
+        else:
+            QMessageBox.information(
+                self,
+                "Hata günlüğü",
+                "Henüz kaydedilmiş bir çökme/hata günlüğü bulunmuyor.",
+            )
+
     def clear_browsing_history(self):
         owner = self.parentWidget()
         if owner is not None and hasattr(owner, "clear_browsing_data"):
@@ -768,6 +769,24 @@ class SettingsDialog(QDialog):
                     self.refresh_account_card()
             self.clear_history_button.setText("Tüm veriler ve oturumlar temizlendi")
 
+    def _apply_dialog_stylesheet(self, colors: dict):
+        self.setStyleSheet(
+            "QDialog { background: %(window)s; color: %(text)s; }"
+            " QLabel, QCheckBox { color: %(text)s; }"
+            " QFrame#settingsCard { background: %(surface)s; border: 1px solid %(border)s; border-radius: 14px; }"
+            " QLineEdit, QComboBox { background: %(surface)s; color: %(text)s;"
+            " border: 1px solid %(border)s; padding: 4px;"
+            " selection-background-color: %(accent)s; selection-color: %(selected_text)s; }"
+            " QComboBox QAbstractItemView { background: %(surface)s; color: %(text)s;"
+            " selection-background-color: %(accent)s; selection-color: %(selected_text)s; }"
+            " QTabWidget::pane { border: 1px solid %(border)s; }"
+            " QTabBar::tab { background: %(surface)s; color: %(text)s; padding: 7px 12px; border-top-left-radius: 10px; border-top-right-radius: 10px; }"
+            " QTabBar::tab:selected { background: %(raised)s; }"
+            " QPushButton, QDialogButtonBox QPushButton { background: %(raised)s;"
+            " color: %(text)s; border: 1px solid %(border)s; padding: 5px 12px; border-radius: 10px; }"
+            " QPushButton:hover { border-color: %(accent)s; }" % colors
+        )
+
     def preview_navigation_theme(self, index):
         theme = self.theme_combo.itemData(index)
         if theme not in THEME_COLORS:
@@ -782,6 +801,7 @@ class SettingsDialog(QDialog):
             colors = spectre_theme_colors(phase)
         else:
             colors = THEME_COLORS[theme]
+        self._apply_dialog_stylesheet(colors)
         for row, name in enumerate(self._section_icon_names):
             self.navigation.item(row).setIcon(
                 voyager_icon(name, theme, accent=True, spectre_phase=phase)

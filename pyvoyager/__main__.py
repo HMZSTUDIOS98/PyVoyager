@@ -37,7 +37,33 @@ def _install_qt_message_filter():
     qInstallMessageHandler(_handler)
 
 
+def _install_crash_logger():
+    """Log unhandled Python exceptions to crash.log instead of silently dying in console=False builds."""
+    import datetime
+    import traceback
+
+    def _hook(exc_type, exc_value, exc_tb):
+        formatted = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+        try:
+            local_app = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+            log_dir = os.path.join(local_app, "PyVoyager")
+            os.makedirs(log_dir, exist_ok=True)
+            log_path = os.path.join(log_dir, "crash.log")
+            with open(log_path, "a", encoding="utf-8") as handle:
+                handle.write(f"\n--- {datetime.datetime.now().isoformat()} ---\n{formatted}")
+        except Exception:
+            pass
+        if sys.stderr is not None:
+            try:
+                sys.stderr.write(formatted)
+            except Exception:
+                pass
+
+    sys.excepthook = _hook
+
+
 def main():
+    _install_crash_logger()
     _install_qt_message_filter()
     # Chromium flags must exist before WebEngine loads.
     runtime.REMOTE_DEBUGGING_PORT = runtime.configure_remote_debugging()

@@ -51,8 +51,8 @@ class TestV030SecurityAndBugs(unittest.TestCase):
         flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
         self.assertNotIn("--disable-client-side-phishing-detection", flags)
 
-    def test_version_is_031(self):
-        self.assertEqual(runtime.APP_VERSION, "0.3.1")
+    def test_version_is_032(self):
+        self.assertEqual(runtime.APP_VERSION, "0.3.2")
 
 
 class TestGoogleAuth(unittest.TestCase):
@@ -124,6 +124,20 @@ class TestGoogleAuth(unittest.TestCase):
             )
             self.assertIn("bağlı değil", dlg.account_info_label.text())
             self.assertEqual(dlg.account_action_button.text(), "Google ile giriş yap")
+
+            acc = GoogleAccount(sub="99", email="signedin@example.com", name="Hamza")
+            mgr._save_session({"account": acc.to_dict(), "access_token": ""})
+            dlg_signed = SettingsDialog(
+                "https://www.google.com",
+                "https://www.google.com/search?q={query}",
+                tmp,
+                True,
+                "dark",
+                auth_manager=mgr,
+                on_google_sign_out=lambda: None,
+            )
+            self.assertIn("signedin@example.com", dlg_signed.account_info_label.text())
+            self.assertEqual(dlg_signed.account_action_button.text(), "Çıkış yap")
 
 
 class TestSpectreCorruptionForsaken(unittest.TestCase):
@@ -388,9 +402,9 @@ class TestWebView2ParityAndSleep(unittest.TestCase):
         tab = MagicMock()
         tab.browser.page().isAudioMuted.return_value = False
         tab.browser.page().recentlyAudible.return_value = True
-        self.assertEqual(PyVoyager._tab_audio_prefix(MagicMock(), tab), "🔊 ")
+        self.assertEqual(PyVoyager._tab_audio_prefix(MagicMock(), tab), "[Ses] ")
         tab.browser.page().isAudioMuted.return_value = True
-        self.assertEqual(PyVoyager._tab_audio_prefix(MagicMock(), tab), "🔇 ")
+        self.assertEqual(PyVoyager._tab_audio_prefix(MagicMock(), tab), "[Sessiz] ")
 
     def test_internal_pages_and_clean_tracking_url(self):
         from pyvoyager.ui.internal_pages import (
@@ -429,6 +443,46 @@ class TestWebView2ParityAndSleep(unittest.TestCase):
         self.assertFalse(dlg.button_box.isVisible())
         dlg.block_trackers_check.toggle()
         self.assertGreaterEqual(len(fired), 1)
+
+    def test_profile_backup_roundtrip_and_no_emojis_in_window(self):
+        from PyQt6.QtCore import QSettings
+        from pyvoyager.ui.internal_pages import (
+            BookmarksPageWidget,
+            export_profile_backup,
+            import_profile_backup,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ini1 = os.path.join(tmp, "s1.ini")
+            ini2 = os.path.join(tmp, "s2.ini")
+            backup_path = os.path.join(tmp, "PyVoyager-backup.json")
+            s1 = QSettings(ini1, QSettings.Format.IniFormat)
+            s1.setValue("bookmarks", [
+                {"title": "Roblox", "url": "https://www.roblox.com"},
+                {"title": "Bad", "url": "javascript:alert(1)"},
+            ])
+            s1.setValue("notes/content", "Test notu")
+            s1.setValue("theme", "spectre")
+            s1.setValue("appearance/spectre_phase", "3")
+            s1.setValue("privacy/block_trackers", True)
+
+            payload = export_profile_backup(s1, backup_path)
+            self.assertEqual(payload["schema_version"], 1)
+            self.assertEqual(len(payload["bookmarks"]), 1)
+
+            s2 = QSettings(ini2, QSettings.Format.IniFormat)
+            res = import_profile_backup(s2, backup_path)
+            self.assertEqual(res["bookmarks_added"], 1)
+            self.assertEqual(s2.value("notes/content"), "Test notu")
+            self.assertEqual(s2.value("theme"), "spectre")
+
+        bm_page = BookmarksPageWidget()
+        self.assertIsNotNone(bm_page)
+
+        with open(os.path.join(runtime.APP_ROOT, "ui", "window.py"), encoding="utf-8") as handle:
+            window_src = handle.read()
+        for emoji in ("🔊", "🔇", "💤"):
+            self.assertNotIn(emoji, window_src)
 
 
 if __name__ == "__main__":

@@ -285,7 +285,13 @@ class BrowserFeatures:
         if hasattr(self, "show_qr_share"):
             entries.append(("QR kod ile paylaş", "", self.show_qr_share))
         if hasattr(self, "copy_clean_link"):
-            entries.append(("Temiz bağlantıyı kopyala", "", self.copy_clean_link))
+            entries.append(("Temiz bağlantıyı kopyala", "Ctrl+Shift+C", self.copy_clean_link))
+        if hasattr(self, "save_page_as_pdf"):
+            entries.append(("Sayfayı PDF olarak kaydet", "", self.save_page_as_pdf))
+        if hasattr(self, "open_tab_switcher"):
+            entries.append(("Hızlı sekme atlayıcı", "Ctrl+Shift+A", self.open_tab_switcher))
+        if hasattr(self, "open_internal_page"):
+            entries.append(("Yer imleri yöneticisi", "voyager://bookmarks", lambda: self.open_internal_page("voyager://bookmarks")))
         if hasattr(self, "show_shortcuts_guide"):
             entries.append(("Klavye kısayolları", "F1", self.show_shortcuts_guide))
         if hasattr(self, "toggle_game_mode"):

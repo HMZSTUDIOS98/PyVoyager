@@ -173,7 +173,8 @@ class TestChromeExperienceFeatures(unittest.TestCase):
             "toggle_bookmarks_bar", "save_page", "print_page",
             "view_page_source", "toggle_devtools", "clear_browsing_data",
             "open_settings", "toggle_split_view", "toggle_side_notes",
-            "toggle_current_tab_audio", "show_shortcuts_guide",
+            "toggle_current_tab_audio", "open_tab_switcher",
+            "copy_clean_link", "show_shortcuts_guide",
         ):
             setattr(host, attr, MagicMock())
 

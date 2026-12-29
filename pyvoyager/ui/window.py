@@ -2,10 +2,11 @@ import logging
 import os
 from urllib.parse import quote
 
-from PyQt6.QtCore import QProcess, QSettings, QSize, QStandardPaths, QTimer, Qt, QUrl
+from PyQt6.QtCore import QProcess, QSettings, QSize, QStandardPaths, QStringListModel, QTimer, Qt, QUrl
 from PyQt6.QtGui import QAction, QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
+    QCompleter,
     QDockWidget,
     QFileDialog,
     QMainWindow,
@@ -48,6 +49,7 @@ from .settings_dialog import SettingsDialog
 from .tabs import BrowserTab, VoyagerTabWidget
 from .features import BrowserFeatures
 from .internal_pages import (
+    BookmarksPageWidget,
     DownloadsPageWidget,
     HistoryPageWidget,
     InternalPageTab,
@@ -116,6 +118,7 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         self.setWindowTitle("PyVoyager — Gizli" if incognito else "PyVoyager")
         self.setWindowIcon(QIcon(runtime.APP_ICON_PATH))
         self.setGeometry(100, 100, 1200, 800)
+        self.setAcceptDrops(True)
 
         self.settings = QSettings("PyVoyager", "PyVoyager")
         self.profile_dir = QStandardPaths.writableLocation(
@@ -259,6 +262,7 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         self.tabs.setObjectName("browserTabs")
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
+        self.tabs.new_tab_requested.connect(lambda: self.add_new_tab())
         self.tabs.currentChanged.connect(self.update_current_tab)
         self.tabs.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabs.tabBar().customContextMenuRequested.connect(self.show_tab_context_menu)
@@ -407,6 +411,13 @@ class PyVoyager(BrowserFeatures, QMainWindow):
             QLineEdit.ActionPosition.LeadingPosition,
         )
         self._url_security_action.setToolTip("Yeni sekme veya arama")
+        self._url_security_action.triggered.connect(self.show_site_info_menu)
+        self._omnibox_model = QStringListModel(self)
+        self._omnibox_completer = QCompleter(self._omnibox_model, self)
+        self._omnibox_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self._omnibox_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        self._omnibox_completer.setMaxVisibleItems(8)
+        self.url_bar.setCompleter(self._omnibox_completer)
         self._url_shield_action = self.url_bar.addAction(
             voyager_icon("shield", self.theme, accent=True),
             QLineEdit.ActionPosition.TrailingPosition,
@@ -520,8 +531,10 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         notes_action.setIcon(voyager_icon("reading", self.theme))
         qr_action = self.more_menu.addAction("QR kod ile paylaş", self.show_qr_share)
         qr_action.setIcon(voyager_icon("share", self.theme))
-        clean_copy_action = self.more_menu.addAction("Temiz bağlantıyı kopyala", self.copy_clean_link)
+        clean_copy_action = self.more_menu.addAction("Temiz bağlantıyı kopyala (Ctrl+Shift+C)", self.copy_clean_link)
         clean_copy_action.setIcon(voyager_icon("share", self.theme))
+        pdf_action = self.more_menu.addAction("Sayfayı PDF olarak kaydet", self.save_page_as_pdf)
+        pdf_action.setIcon(voyager_icon("downloads", self.theme))
         shortcuts_action = self.more_menu.addAction("Klavye kısayolları (F1)", self.show_shortcuts_guide)
         shortcuts_action.setIcon(voyager_icon("settings", self.theme))
         self.more_menu.addAction(screenshot_action)
@@ -632,6 +645,8 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         bind("Ctrl+Shift+S", self.toggle_split_view)
         bind("Ctrl+Shift+M", self.toggle_side_notes)
         bind("Ctrl+M", self.toggle_current_tab_audio)
+        bind("Ctrl+Shift+A", self.open_tab_switcher)
+        bind("Ctrl+Shift+C", self.copy_clean_link)
         bind(Qt.Key.Key_F1, self.show_shortcuts_guide)
 
     def show_toolbar_context_menu(self, position):
@@ -1346,6 +1361,9 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         self.schedule_page_color_scheme_sync()
 
     def add_new_tab(self, url=None, background=False):
+        if isinstance(url, str) and url.strip().lower().startswith("voyager://"):
+            if self.open_internal_page(url.strip().lower()):
+                return self.tabs.currentWidget()
         wv2_dir = os.path.join(self.profile_dir, "webview2") if not self.incognito else ""
         browser_tab = BrowserTab(
             profile=self.web_profile,
@@ -1894,9 +1912,9 @@ class PyVoyager(BrowserFeatures, QMainWindow):
             return ""
         page = browser_tab.browser.page()
         if page.isAudioMuted():
-            return "🔇 "
+            return "[Sessiz] "
         if page.recentlyAudible():
-            return "🔊 "
+            return "[Ses] "
         return ""
 
     def update_tab_title(self, browser_tab, title):
@@ -1972,16 +1990,22 @@ class PyVoyager(BrowserFeatures, QMainWindow):
             action.triggered.connect(lambda checked=False, target=key: self.save_library_entry(target))
             if key == "bookmarks":
                 menu.addSeparator()
+                manage_action = menu.addAction("Yer imleri yöneticisi", lambda: self.open_internal_page("voyager://bookmarks"))
+                manage_action.setIcon(voyager_icon("bookmark", self.theme, accent=True))
                 export_action = menu.addAction("Yer imlerini dışa aktar…", self.export_bookmarks)
                 export_action.setIcon(voyager_icon("downloads", self.theme))
                 import_action = menu.addAction("Yer imlerini içe aktar…", self.import_bookmarks)
                 import_action.setIcon(voyager_icon("library", self.theme))
+        self._refresh_omnibox_completer()
 
     def save_library_entry(self, key):
         tab = self.tabs.currentWidget()
         if not tab or self.incognito:
             return
         url = tab.browser.url().toString()
+        if not url or url == "about:blank" or self.is_dashboard_url(tab.browser.url()):
+            self.status.showMessage("Bu sayfa yer imlerine eklenemez.", 3000)
+            return
         title, ok = QInputDialog.getText(self, "Kaydet", "Başlık:", text=tab.browser.title() or url)
         if ok and title.strip():
             entries = self.settings.value(key, [], type=list)
@@ -2059,6 +2083,10 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         tab = self.tabs.widget(index)
         refresh_action = menu.addAction("Sekmeyi yenile", tab.browser.reload)
         refresh_action.setIcon(voyager_icon("reload", self.theme))
+        duplicate_action = menu.addAction("Sekmeyi çoğalt", lambda t=tab: self.duplicate_tab(t))
+        duplicate_action.setIcon(voyager_icon("new_tab", self.theme))
+        qr_tab_action = menu.addAction("Telefonda aç (QR)", lambda t=tab: self.show_qr_share_for_tab(t))
+        qr_tab_action.setIcon(voyager_icon("share", self.theme))
         has_page = hasattr(tab.browser, "page")
         is_muted = tab.browser.page().isAudioMuted() if has_page else False
         self.audio_action.setEnabled(has_page)
@@ -2091,6 +2119,7 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         menu.addSeparator()
         menu.addAction("Sekmeyi kapat", lambda: self.close_tab(index))
         menu.actions()[-1].setIcon(voyager_icon("close", self.theme))
+        menu.addAction("Sağdaki sekmeleri kapat", lambda: self.close_tabs_to_right(index))
         menu.addAction("Diğer sekmeleri kapat", lambda: self.close_other_tabs(index))
         colors = runtime.THEME_COLORS.get(self.theme, runtime.THEME_COLORS["dark"])
         menu.setStyleSheet("QMenu { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s; } QMenu::item:selected { background: %(raised)s; }" % colors)
@@ -2181,7 +2210,8 @@ class PyVoyager(BrowserFeatures, QMainWindow):
                 self, "Ekran Görüntüsünü Kaydet", "", "PNG Files (*.png)"
             )
             if file_path:
-                current_tab.browser.grab().save(file_path, "PNG")
+                target = current_tab.browser if hasattr(current_tab.browser, "grab") else current_tab
+                target.grab().save(file_path, "PNG")
 
     def start_idm_download(self, url, file_path=None):
         """Send a direct download URL to the installed IDM application."""
@@ -2623,6 +2653,12 @@ class PyVoyager(BrowserFeatures, QMainWindow):
             )
             tab = InternalPageTab(normalized, "Geçmiş", widget, parent=self)
             icon_key = "history"
+        elif normalized == "voyager://bookmarks":
+            widget = BookmarksPageWidget(parent=self)
+            widget.open_url_requested.connect(lambda u: self.add_new_tab(u))
+            widget.bookmarks_changed.connect(self.refresh_library_menus)
+            tab = InternalPageTab(normalized, "Yer İmleri", widget, parent=self)
+            icon_key = "bookmark"
         elif normalized == "voyager://shortcuts":
             widget = ShortcutsPageWidget(parent=self)
             tab = InternalPageTab(normalized, "Kısayollar", widget, parent=self)
@@ -2758,8 +2794,12 @@ class PyVoyager(BrowserFeatures, QMainWindow):
         self.status.showMessage("Google hesabından çıkış yapıldı.", 5000)
 
     def _refresh_sleep_title(self, tab):
-        base = getattr(tab, "display_title", "Sekme").removeprefix("💤 ")
-        self._set_tab_title(tab, ("💤 " + base) if getattr(tab, "sleeping", False) else base)
+        base = getattr(tab, "display_title", "Sekme").removeprefix("[Uyuyor] ")
+        sleeping = getattr(tab, "sleeping", False)
+        self._set_tab_title(tab, ("[Uyuyor] " + base) if sleeping else base)
+        idx = self.tabs.indexOf(tab)
+        if idx >= 0 and sleeping:
+            self.tabs.setTabIcon(idx, voyager_icon("sleep", self.theme))
 
     def toggle_tab_sleep(self, tab):
         if not tab:
@@ -3074,3 +3114,158 @@ class PyVoyager(BrowserFeatures, QMainWindow):
             return
         dialog = QrShareDialog(url, parent=self)
         dialog.exec()
+
+    def show_qr_share_for_tab(self, tab):
+        if not tab or not hasattr(tab, "browser"):
+            return
+        url = tab.browser.url().toString()
+        if not url.lower().startswith(("http://", "https://")):
+            self.status.showMessage("QR kod yalnızca http/https web sayfaları için oluşturulabilir.", 4000)
+            return
+        dialog = QrShareDialog(url, parent=self)
+        dialog.exec()
+
+    def duplicate_tab(self, tab):
+        if not tab or not hasattr(tab, "browser"):
+            return
+        url = tab.browser.url().toString()
+        self.add_new_tab(url if url and url != "about:blank" else None)
+
+    def close_tabs_to_right(self, keep_index: int):
+        for idx in range(self.tabs.count() - 1, keep_index, -1):
+            if not getattr(self.tabs.widget(idx), "pinned", False):
+                self.close_tab(idx)
+
+    def open_tab_switcher(self):
+        from .features import CommandPaletteDialog
+        entries = []
+        for i in range(self.tabs.count()):
+            t = self.tabs.widget(i)
+            url = t.browser.url().host() if t and hasattr(t, "browser") else ""
+            label = f"Sekme {i + 1}: {self.tabs.tabText(i)}"
+            if url:
+                label += f" ({url})"
+            entries.append((label, f"Ctrl+{i + 1}" if i < 9 else "", lambda i=i: self.tabs.setCurrentIndex(i)))
+        for closed_url in reversed(self._closed_tabs):
+            entries.append((f"Son kapatılan: {closed_url}", "", lambda u=closed_url: self.add_new_tab(u)))
+        dialog = CommandPaletteDialog(entries, theme=self.theme, parent=self)
+        dialog.search_edit.setPlaceholderText("Açık veya kapatılan sekme ara…")
+        if self.geometry().isValid():
+            geo = self.frameGeometry()
+            dialog.move(geo.center().x() - dialog.width() // 2, geo.top() + 90)
+        if dialog.exec() == CommandPaletteDialog.DialogCode.Accepted and callable(dialog.selected_callback):
+            dialog.selected_callback()
+
+    def save_page_as_pdf(self):
+        tab = self.tabs.currentWidget()
+        if not tab or not hasattr(tab, "browser") or not hasattr(tab.browser, "page"):
+            self.status.showMessage("PDF olarak kaydetme yalnızca Qt WebEngine sayfalarında kullanılabilir.", 4000)
+            return
+        default_name = self.sanitize_download_filename((tab.browser.title() or "sayfa") + ".pdf")
+        initial = os.path.join(self.download_directory, default_name)
+        file_path, _ = QFileDialog.getSaveFileName(self, "PDF olarak kaydet", initial, "PDF (*.pdf)")
+        if not file_path:
+            return
+        tab.browser.page().printToPdf(file_path)
+        self.status.showMessage(f"PDF kaydediliyor: {os.path.basename(file_path)}", 4000)
+
+    def _refresh_omnibox_completer(self):
+        model = getattr(self, "_omnibox_model", None)
+        if model is None:
+            return
+        seen = set()
+        suggestions = []
+        for route in (
+            "voyager://settings",
+            "voyager://bookmarks",
+            "voyager://history",
+            "voyager://downloads",
+            "voyager://extensions",
+            "voyager://shortcuts",
+            "spectre://status",
+        ):
+            seen.add(route)
+            suggestions.append(route)
+        for entry in self.settings.value("bookmarks", [], type=list):
+            url = str(entry.get("url", "")).strip() if isinstance(entry, dict) else ""
+            if url and url not in seen:
+                seen.add(url)
+                suggestions.append(url)
+        if not self.incognito:
+            for entry in self.settings.value("history", [], type=list)[:150]:
+                url = str(entry.get("url", "")).strip() if isinstance(entry, dict) else ""
+                if url and url not in seen:
+                    seen.add(url)
+                    suggestions.append(url)
+        model.setStringList(suggestions)
+
+    def show_site_info_menu(self):
+        tab = self.tabs.currentWidget()
+        url = tab.browser.url() if tab and hasattr(tab, "browser") else QUrl()
+        host = (url.host() or "").strip()
+        scheme = url.scheme().lower()
+        menu = QMenu(self)
+        if scheme == "https":
+            status_text = f"Güvenli bağlantı (HTTPS) — {host}"
+        elif scheme == "http":
+            status_text = f"Güvenli olmayan bağlantı (HTTP) — {host}"
+        elif scheme == "voyager":
+            status_text = f"PyVoyager dahili sayfası ({url.toString()})"
+        else:
+            status_text = "Yeni sekme veya yerel sayfa"
+        hdr = menu.addAction(status_text)
+        hdr.setEnabled(False)
+        menu.addSeparator()
+
+        if tab and hasattr(tab, "browser") and hasattr(tab.browser, "zoomFactor"):
+            pct = round(tab.browser.zoomFactor() * 100)
+            zoom_act = menu.addAction(f"Yakınlaştırmayı sıfırla (%{pct})", lambda: self.change_zoom(0, reset=True))
+            zoom_act.setEnabled(pct != 100)
+
+        if scheme in ("http", "https"):
+            menu.addAction("Telefonda aç (QR)", lambda: self.show_qr_share_for_tab(tab))
+            menu.addAction("Temiz bağlantıyı kopyala", self.copy_clean_link)
+            menu.addSeparator()
+            menu.addAction(
+                f"Bu sitenin ({host}) yerel verilerini temizle",
+                lambda t=tab, h=host: self._clear_current_site_storage(t, h),
+            )
+
+        pos = self.url_bar.mapToGlobal(self.url_bar.rect().bottomLeft())
+        menu.exec(pos)
+
+    def _clear_current_site_storage(self, tab, host: str):
+        if not tab:
+            return
+        self._run_js_on_tab(
+            tab,
+            "(() => { try { localStorage.clear(); } catch(e) {} "
+            "try { sessionStorage.clear(); } catch(e) {} })()",
+        )
+        self.status.showMessage(f"{host} yerel depolama verileri temizlendi.", 4000)
+
+    _DROPPABLE_EXTENSIONS = (".html", ".htm", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".mp4")
+
+    def dragEnterEvent(self, event):
+        mime = event.mimeData()
+        if mime and mime.hasUrls():
+            for url in mime.urls():
+                if url.isLocalFile() and url.toLocalFile().lower().endswith(self._DROPPABLE_EXTENSIONS):
+                    event.acceptProposedAction()
+                    return
+        super().dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        mime = event.mimeData()
+        if mime and mime.hasUrls():
+            opened = False
+            for url in mime.urls():
+                if url.isLocalFile():
+                    path = url.toLocalFile()
+                    if os.path.isfile(path) and path.lower().endswith(self._DROPPABLE_EXTENSIONS):
+                        self.add_new_tab(QUrl.fromLocalFile(path).toString())
+                        opened = True
+            if opened:
+                event.acceptProposedAction()
+                return
+        super().dropEvent(event)

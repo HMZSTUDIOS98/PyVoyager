@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.2 — Stability, Desktop-Mobile Compatibility & Browser Polish
+
+### Added
+
+- **`voyager://bookmarks` Internal Page & Portable Profile Backup:** Searchable in-tab bookmarks manager with `PyVoyager-backup.json` export/import (bookmarks, quick notes, and core preferences in a shared Desktop/Android JSON schema).
+- **Tab Gestures & Management:** Middle-click to close tabs, double-click empty tab strip space to open a new tab, right-click **Duplicate Tab**, **Close Tabs to Right**, **Send to Phone (QR)**, and `Ctrl+Shift+A` Quick Tab Switcher.
+- **Omnibox Autocomplete, Lock Site Info Menu, PDF Export & Drag-and-Drop:** Address bar autocomplete from bookmarks, history, and `voyager://` routes; clickable lock icon site info menu (HTTPS status, zoom reset, QR share, per-site storage clear); **Save Page as PDF** (`printToPdf`); `Ctrl+Shift+C` clean link copy; drag-and-drop local files (`.html`, `.pdf`, images, `.mp4`) into the window; and a **Open crash log (`crash.log`)** diagnostics button in Settings.
+
+### Fixed
+
+- Fixed `SettingsDialog` crash (`NameError: QIcon` → `Qt6Core.dll 0xc0000409`) when opening Settings while signed in with Google, and added a global `crash.log` exception hook for `console=False` builds.
+- Fixed `capture_screenshot()` on `voyager://` internal tabs, live stylesheet refresh inside `voyager://settings` when switching themes, and `add_new_tab("voyager://...")` routing.
+- Removed emoji prefixes from tab titles in favor of clean text labels (`[Ses]`, `[Sessiz]`, `[Uyuyor]`) and vector icons.
+
 ## 0.3.1 — Packaging & OAuth Bundling Fix
 
 ### Fixed
