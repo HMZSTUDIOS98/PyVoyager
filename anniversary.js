@@ -57,7 +57,7 @@
       <div class="anniversary-inner">
         <div class="anniversary-copy">
           <div class="anniversary-header">
-            <img class="anniversary-spawn-emblem" src="assets/forsaken-spawn.webp" alt="" width="26" height="26" aria-hidden="true">
+            <img class="anniversary-spawn-emblem" src="assets/forsaken-spawn.webp?v=hd" alt="" width="26" height="26" aria-hidden="true">
             <p class="anniversary-date">25 Aralık · 25 Ocak · Forsaken Yıl Dönümü</p>
           </div>
           <h2 id="anniversary-title">Yıl dönümü etkinliği</h2>

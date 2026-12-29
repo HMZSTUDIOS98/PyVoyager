@@ -1,4 +1,4 @@
-(() => {
+﻿(() => {
   'use strict';
 
   const root = document.documentElement;
@@ -58,7 +58,7 @@
   const dialog = document.createElement('dialog');
   dialog.className = 'product-intro pi-browser';
   dialog.setAttribute('aria-label', 'PyVoyager açılış animasyonu');
-  dialog.innerHTML = `<img class="pi-spawn" src="assets/forsaken-spawn.webp" alt="" aria-hidden="true">
+  dialog.innerHTML = `<img class="pi-spawn" src="assets/forsaken-spawn.webp?v=hd" alt="" aria-hidden="true">
   <div class="pi-stage">
     <div class="pi-visual">
       ${browserSvg}
