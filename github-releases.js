@@ -21,8 +21,9 @@
   const releasesUrl = project => `https://github.com/${owner}/${project}/releases`;
   const installer = release => (release.assets || []).find(a => /\.exe$/i.test(a.name) && /setup|install/i.test(a.name))
     || (release.assets || []).find(a => /\.exe$/i.test(a.name));
+  const apkAsset = release => (release.assets || []).find(a => /\.apk$/i.test(a.name));
   async function load(project) {
-    const key = 'hmz-releases-v1:' + project;
+    const key = 'hmz-releases-v2:' + project;
     let cached;
     try { cached = JSON.parse(sessionStorage.getItem(key)); } catch {}
     if (cached && Date.now() - cached.time < 300000) return cached.data;
@@ -41,8 +42,10 @@
   }
   function actions(release) {
     const box = el('div', 'release-actions actions');
-    const asset = installer(release);
-    if (asset) box.append(link('Kurulumu indir ↗', asset.browser_download_url, 'btn primary'));
+    const exe = installer(release);
+    const apk = apkAsset(release);
+    if (exe) box.append(link(apk ? 'Windows (.exe) indir ↗' : 'Kurulumu indir ↗', exe.browser_download_url, 'btn primary'));
+    if (apk) box.append(link('Android (.apk) indir ↗', apk.browser_download_url, 'btn release-btn-apk'));
     box.append(link('GitHub sürüm notları ↗', release.html_url));
     return box;
   }
@@ -80,11 +83,30 @@
       content.append(actions(release));
       details.append(summary, content);
       row.append(details);
-      const asset = installer(release);
-      const download = link(asset ? 'İndir ↓' : 'Sürümü gör ↗',
-        asset?.browser_download_url || release.html_url, 'release-quick-download');
-      download.setAttribute('aria-label', (release.name || release.tag_name) + (asset ? ' indir' : ' sürümünü gör'));
-      row.append(download);
+
+      const quickBox = el('div', 'release-quick-actions');
+      const exe = installer(release);
+      const apk = apkAsset(release);
+      if (exe && apk) {
+        const dlExe = link('Windows ↓', exe.browser_download_url, 'release-quick-download');
+        dlExe.setAttribute('aria-label', (release.name || release.tag_name) + ' Windows kurulumunu indir');
+        const dlApk = link('Android APK ↓', apk.browser_download_url, 'release-quick-download release-quick-download-apk');
+        dlApk.setAttribute('aria-label', (release.name || release.tag_name) + ' Android APK indir');
+        quickBox.append(dlExe, dlApk);
+      } else if (exe) {
+        const dlExe = link('İndir ↓', exe.browser_download_url, 'release-quick-download');
+        dlExe.setAttribute('aria-label', (release.name || release.tag_name) + ' indir');
+        quickBox.append(dlExe);
+      } else if (apk) {
+        const dlApk = link('Android APK ↓', apk.browser_download_url, 'release-quick-download release-quick-download-apk');
+        dlApk.setAttribute('aria-label', (release.name || release.tag_name) + ' Android APK indir');
+        quickBox.append(dlApk);
+      } else {
+        const view = link('Sürümü gör ↗', release.html_url, 'release-quick-download');
+        view.setAttribute('aria-label', (release.name || release.tag_name) + ' sürümünü gör');
+        quickBox.append(view);
+      }
+      row.append(quickBox);
       card.append(row);
       target.append(card);
     });
@@ -93,11 +115,21 @@
     target.replaceChildren(el('p', '', 'Sürüm bilgileri şu anda alınamadı.'), link('GitHub Releases ↗', releasesUrl(project)));
   }
   function updateDownloads(project, release) {
-    const asset = release && installer(release);
+    const exe = release && installer(release);
+    const apk = release && apkAsset(release);
     document.querySelectorAll('a[data-release-download]').forEach(a => {
       if (a.dataset.releaseDownload !== project) return;
-      a.href = asset?.browser_download_url || release?.html_url || releasesUrl(project);
+      a.href = exe?.browser_download_url || apk?.browser_download_url || release?.html_url || releasesUrl(project);
       if (a.dataset.releaseLabel !== undefined && release) a.textContent = release.tag_name + ' indir ↗';
+    });
+    document.querySelectorAll('a[data-release-download-apk]').forEach(a => {
+      if (a.dataset.releaseDownloadApk !== project) return;
+      if (apk) {
+        a.href = apk.browser_download_url;
+        a.hidden = false;
+      } else {
+        a.href = release?.html_url || releasesUrl(project);
+      }
     });
     document.querySelectorAll('[data-release-version]').forEach(node => {
       if (node.dataset.releaseVersion === project && release) node.textContent = release.tag_name;
@@ -105,8 +137,8 @@
   }
   projects.forEach(async project => {
     const targets = [...document.querySelectorAll('[data-release-feed]')].filter(n => n.dataset.releaseFeed === project);
-    const relevant = targets.length || [...document.querySelectorAll('[data-release-download], [data-release-version]')]
-      .some(n => n.dataset.releaseDownload === project || n.dataset.releaseVersion === project);
+    const relevant = targets.length || [...document.querySelectorAll('[data-release-download], [data-release-download-apk], [data-release-version]')]
+      .some(n => n.dataset.releaseDownload === project || n.dataset.releaseDownloadApk === project || n.dataset.releaseVersion === project);
     if (!relevant) return;
     try {
       const data = await load(project);
