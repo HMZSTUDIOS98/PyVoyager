@@ -85,7 +85,7 @@ html.anniversary-active body {
   height: 26px;
   object-fit: contain;
   flex: none;
-  animation: annivSpawnSpin 7s linear infinite;
+  animation: annivSpawnSpin 3.5s linear infinite;
 }
 
 .anniversary-date {

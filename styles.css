@@ -161,7 +161,7 @@ a {
   border-radius: 50%;
   object-fit: contain;
   flex-shrink: 0;
-  animation: spawnSpin 9s linear infinite;
+  animation: spawnSpin 4.5s linear infinite;
 }
 
 .brand-tag {
@@ -330,7 +330,7 @@ html.anniversary-active .anniv-pill .status-dot {
   border-radius: 50%;
   object-fit: contain;
   flex-shrink: 0;
-  animation: spawnSpin 7s linear infinite;
+  animation: spawnSpin 3.5s linear infinite;
 }
 
 .status-dot {
