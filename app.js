@@ -52,12 +52,18 @@
       drawerQuery.addEventListener('change', handleBreakpoint);
     }
 
-    const currentPage = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
+    const normalizePath = (p) => {
+      let path = (p || '/').toLowerCase().replace(/index\.html$/, '');
+      if (!path.startsWith('/')) path = '/' + path;
+      if (!path.endsWith('/')) path += '/';
+      return path;
+    };
+    const currentPage = normalizePath(location.pathname);
     nav.querySelectorAll('a[data-page]').forEach((link) => {
-      if (link.dataset.page.toLowerCase() === currentPage) {
-        link.classList.add('active');
-        link.setAttribute('aria-current', 'page');
-      }
+      const isCurrent = normalizePath(link.dataset.page) === currentPage;
+      link.classList.toggle('active', isCurrent);
+      if (isCurrent) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
     });
   }
 

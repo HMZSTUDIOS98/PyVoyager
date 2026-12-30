@@ -58,12 +58,12 @@
   const dialog = document.createElement('dialog');
   dialog.className = 'product-intro pi-browser';
   dialog.setAttribute('aria-label', 'PyVoyager açılış animasyonu');
-  dialog.innerHTML = `<img class="pi-spawn" src="assets/forsaken-spawn.webp?v=hd" alt="" aria-hidden="true">
+  dialog.innerHTML = `<img class="pi-spawn" src="/PyVoyager/assets/forsaken-spawn.webp?v=hd" alt="" aria-hidden="true">
   <div class="pi-stage">
     <div class="pi-visual">
       ${browserSvg}
       <div class="pi-logo-badge" aria-hidden="true">
-        <img src="assets/pyvoyager-logo.webp" alt="" width="46" height="46">
+        <img src="/PyVoyager/assets/pyvoyager-logo.webp" alt="" width="46" height="46">
       </div>
     </div>
     <div class="pi-kicker">HMZSTUDIOS · TARAYICI</div>

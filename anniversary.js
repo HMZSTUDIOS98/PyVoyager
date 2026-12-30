@@ -41,9 +41,10 @@
   }
 
   function mountShowcase() {
-    const page = location.pathname.split('/').pop();
+    const normPath = (location.pathname || '/').toLowerCase().replace(/index\.html$/, '');
+    const isHome = normPath === '/pyvoyager/' || normPath === '/pyvoyager' || normPath === '/' || normPath === '';
     const hero = document.querySelector('main .hero');
-    if (!hero || (page && page !== 'index.html') || showcase) return;
+    if (!hero || !isHome || showcase) return;
 
     const studioName = root.dataset.studio || 'PyVoyager';
     showcase = document.createElement('section');
@@ -57,7 +58,7 @@
       <div class="anniversary-inner">
         <div class="anniversary-copy">
           <div class="anniversary-header">
-            <img class="anniversary-spawn-emblem" src="assets/forsaken-spawn.webp?v=hd" alt="" width="26" height="26" aria-hidden="true">
+            <img class="anniversary-spawn-emblem" src="/PyVoyager/assets/forsaken-spawn.webp?v=hd" alt="" width="26" height="26" aria-hidden="true">
             <p class="anniversary-date">25 Aralık · 25 Ocak · Forsaken Yıl Dönümü</p>
           </div>
           <h2 id="anniversary-title">Yıl dönümü etkinliği</h2>
@@ -75,11 +76,11 @@
         </div>
         <div class="anniversary-art">
           <button type="button" class="anniv-portrait-card" data-character="twotime" aria-label="Two Time lore mesajını göster">
-            <img src="assets/intro/two-time-portrait.webp" alt="Two Time" width="152" height="190">
+            <img src="/PyVoyager/assets/intro/two-time-portrait.webp" alt="Two Time" width="152" height="190">
             <span class="anniv-portrait-label">Two Time</span>
           </button>
           <button type="button" class="anniv-portrait-card" data-character="azure" aria-label="Azure lore mesajını göster">
-            <img src="assets/intro/azure-event.webp" alt="Azure" width="152" height="190">
+            <img src="/PyVoyager/assets/intro/azure-event.webp" alt="Azure" width="152" height="190">
             <span class="anniv-portrait-label">Azure</span>
           </button>
         </div>
